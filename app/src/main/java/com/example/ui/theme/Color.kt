@@ -24,11 +24,23 @@ val BentoGreenContainer = Color(0xFFDDF7DC)
 val BentoRoseContainer = Color(0xFFFFDFE5)
 val BentoYellowContainer = Color(0xFFFFF2C6)
 
-enum class ThemeAccent(val displayName: String, val primaryColor: Color) {
-    PURPLE("Studio Purple", Color(0xFF8B5CF6)),
-    BLUE("Neon Cyan", Color(0xFF00B4D8)),
-    GREEN("Emerald", Color(0xFF10B981)),
-    ROSE("Sunset Rose", Color(0xFFF43F5E))
+enum class ThemeAccent(
+    val displayName: String,
+    val primaryColor: Color,
+    val lightContainerColor: Color
+) {
+    PURPLE("Studio Purple", Color(0xFF8B5CF6), BentoPurpleContainer),
+    BLUE("Neon Cyan", Color(0xFF00B4D8), BentoBlueContainer),
+    GREEN("Emerald", Color(0xFF10B981), BentoGreenContainer),
+    ROSE("Sunset Rose", Color(0xFFF43F5E), BentoRoseContainer),
+    OCEAN("Ocean Blue", Color(0xFF2563EB), Color(0xFFDBEAFE)),
+    INDIGO("Cosmic Indigo", Color(0xFF6366F1), Color(0xFFE0E7FF)),
+    MAGENTA("Berry Magenta", Color(0xFFD946EF), Color(0xFFFAE8FF)),
+    CORAL("Coral Orange", Color(0xFFF97316), Color(0xFFFFEDD5)),
+    AMBER("Golden Amber", Color(0xFFF59E0B), Color(0xFFFEF3C7)),
+    TEAL("Mint Teal", Color(0xFF14B8A6), Color(0xFFCCFBF1)),
+    CRIMSON("Ruby Red", Color(0xFFE11D48), Color(0xFFFFE4E6)),
+    SLATE("Graphite Slate", Color(0xFF475569), Color(0xFFE2E8F0))
 }
 
 enum class ThemeMode(val displayName: String) {

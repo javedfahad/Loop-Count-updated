@@ -2,14 +2,18 @@ package com.example.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -65,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -87,7 +93,11 @@ import com.example.playback.AudioPlayerManager
 import com.example.playback.PlaybackState
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.RingtoneDialog
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.SunsetPink
+import com.example.ui.theme.animatedGlassShimmer
+import com.example.ui.theme.bouncyGlassTouch
 
 @Composable
 fun NowPlayingScreen(
@@ -154,40 +164,37 @@ fun NowPlayingScreen(
             .navigationBarsPadding()
             .testTag("now_playing_screen")
     ) {
+        AnimatedGlassBackdrop(intensity = 0.85f)
+
         val screenWidth = maxWidth
         val screenHeight = maxHeight
         val isTwoPane = screenWidth >= 600.dp || (screenWidth > screenHeight && screenWidth > 500.dp)
 
-        // Dynamic scale factor based on screen height and width:
-        // Ensures the UI scales gracefully down on compact/flip screens and up on tall phones/tablets
-        val heightScale = (screenHeight / 760.dp).coerceIn(0.72f, 1.15f)
-        val widthScale = (screenWidth / 390.dp).coerceIn(0.80f, 1.25f)
+        val heightScale = (screenHeight / 760.dp).coerceIn(0.75f, 1.12f)
+        val widthScale = (screenWidth / 390.dp).coerceIn(0.82f, 1.20f)
         val scale = kotlin.math.min(heightScale, widthScale)
 
-        // Dynamic album art size that expands to look prominent and bold on every screen:
-        // On normal phone: ~220-270dp; scales down cleanly on flip screens without overflowing.
-        val targetArtWidth = screenWidth * 0.72f
-        val targetArtHeight = screenHeight * 0.38f
+        // Normal, balanced middle artwork size (155dp - 192dp) — never oversized
+        val targetArtWidth = screenWidth * 0.48f
+        val targetArtHeight = screenHeight * 0.24f
         val computedArtSize: Dp = min(targetArtWidth, targetArtHeight)
-        val artSize = computedArtSize.coerceIn(150.dp, 300.dp)
+        val artSize = computedArtSize.coerceIn(148.dp, 192.dp)
 
         val horizontalPadding = (20.dp * widthScale).coerceIn(16.dp, 28.dp)
 
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // 1. Top bar: chevron-down (left), "NOW PLAYING" in small letter-spaced caps, song title below it (one line)
+            // 1. Clean Top Bar with glass back button and NOW PLAYING badge
             TopBar(
-                songTitle = track?.displayTitle ?: "No Track Playing",
                 onBack = onBack,
                 scale = scale,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding, vertical = 4.dp * scale)
+                    .padding(horizontal = horizontalPadding, vertical = 6.dp * scale)
             )
 
             if (isTwoPane) {
-                // Two-Pane Responsive Layout for Tablets & Landscape
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -195,7 +202,6 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(24.dp * scale),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left Pane: Art, Title, Artist
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -207,20 +213,18 @@ fun NowPlayingScreen(
                         AlbumArtCard(
                             track = track,
                             isPlaying = isPlaying,
-                            size = min(artSize * 1.2f, screenHeight * 0.7f),
+                            size = min(artSize * 1.1f, screenHeight * 0.55f),
                             scale = scale
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp * scale))
+                        Spacer(modifier = Modifier.height(16.dp * scale))
 
-                        // Bold song title, artist below
                         SongTitleArtistBlock(
                             title = track?.displayTitle ?: "No Track Playing",
                             artist = track?.displayArtist ?: "Tuny Music",
                             scale = scale
                         )
 
-                        // Magic Remix indicator if active
                         if (playbackState.isMagicRemixActive) {
                             Spacer(modifier = Modifier.height(8.dp * scale))
                             MagicRemixBadge(
@@ -231,7 +235,6 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    // Right Pane: Pills, Repeat, Slider, Controls
                     Column(
                         modifier = Modifier
                             .weight(1.15f)
@@ -240,7 +243,6 @@ fun NowPlayingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        // 4. One rounded pill with two buttons: Ringtone | Shuffle
                         RingtoneShufflePill(
                             isShuffle = playbackState.isShuffle,
                             onToggleShuffle = {
@@ -265,19 +267,17 @@ fun NowPlayingScreen(
 
                         Spacer(modifier = Modifier.height(10.dp * scale))
 
-                        // 5. Small pill with text-only options: 2x 3x 4x
                         SpeedPill(
                             currentSpeed = playbackState.playbackSpeed,
                             onSelectSpeed = { speed ->
                                 playerManager.setPlaybackSpeed(speed)
                             },
                             scale = scale,
-                            modifier = Modifier.widthIn(max = 300.dp)
+                            modifier = Modifier.widthIn(max = 280.dp)
                         )
 
                         Spacer(modifier = Modifier.height(12.dp * scale))
 
-                        // 6. Repeat card: repeat icon in circle, "REPEAT COUNT", "Off" below, "Tap to set repeat" right
                         RepeatCard(
                             playbackState = playbackState,
                             onClick = { showRepeatDialog = true },
@@ -285,9 +285,8 @@ fun NowPlayingScreen(
                             modifier = Modifier.widthIn(max = 440.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp * scale))
+                        Spacer(modifier = Modifier.height(14.dp * scale))
 
-                        // 7. Custom Seekbar with thin track, thin vertical thumb with small dot, times below
                         CustomSeekbar(
                             progress = sliderProgress,
                             currentPosMs = displayPosMs,
@@ -307,7 +306,6 @@ fun NowPlayingScreen(
 
                         Spacer(modifier = Modifier.height(14.dp * scale))
 
-                        // 8. Controls row in curved rectangle design with subtle press animation
                         CurvedControlsRow(
                             isPlaying = isPlaying,
                             onReplay10 = { playerManager.seekBackward10() },
@@ -321,117 +319,142 @@ fun NowPlayingScreen(
                     }
                 }
             } else {
-                // Single-screen portrait layout: natural cohesive spacing without big gaps
+                // Single-screen portrait layout: well-proportioned and centered
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = horizontalPadding),
+                        .padding(horizontal = horizontalPadding, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp * scale)
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    // Upper section: Normal-sized Album Art + Song Title & Artist
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp * scale))
 
-                    // 2. Album art card: big rounded square, diagonal gradient, faint circles, music-note icon in circle, title and artist inside
-                    AlbumArtCard(
-                        track = track,
-                        isPlaying = isPlaying,
-                        size = artSize,
-                        scale = scale
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp * scale))
-
-                    // 3. Big bold song title, artist below it
-                    SongTitleArtistBlock(
-                        title = track?.displayTitle ?: "No Track Playing",
-                        artist = track?.displayArtist ?: "Tuny Music",
-                        scale = scale
-                    )
-
-                    // Magic Remix indicator if active
-                    if (playbackState.isMagicRemixActive) {
-                        MagicRemixBadge(
-                            remainingSeconds = playbackState.magicSliceRemainingSeconds,
-                            onStop = { playerManager.stopMagicRemix() },
+                        AlbumArtCard(
+                            track = track,
+                            isPlaying = isPlaying,
+                            size = artSize,
                             scale = scale
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp * scale))
+
+                        SongTitleArtistBlock(
+                            title = track?.displayTitle ?: "No Track Playing",
+                            artist = track?.displayArtist ?: "Tuny Music",
+                            scale = scale
+                        )
+
+                        if (playbackState.isMagicRemixActive) {
+                            Spacer(modifier = Modifier.height(8.dp * scale))
+                            MagicRemixBadge(
+                                remainingSeconds = playbackState.magicSliceRemainingSeconds,
+                                onStop = { playerManager.stopMagicRemix() },
+                                scale = scale
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp * scale))
+
+                    // Middle section: Frosted Glass Pills & Repeat Count Card
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp * scale),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        RingtoneShufflePill(
+                            isShuffle = playbackState.isShuffle,
+                            onToggleShuffle = {
+                                playerManager.toggleShuffle()
+                                val isNowShuffle = !playbackState.isShuffle
+                                Toast.makeText(
+                                    context,
+                                    if (isNowShuffle) "Shuffle ON" else "Shuffle OFF",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onOpenRingtone = {
+                                if (track != null) {
+                                    showRingtoneDialog = true
+                                } else {
+                                    Toast.makeText(context, "No track selected", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            scale = scale,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 380.dp)
+                        )
+
+                        SpeedPill(
+                            currentSpeed = playbackState.playbackSpeed,
+                            onSelectSpeed = { speed ->
+                                playerManager.setPlaybackSpeed(speed)
+                            },
+                            scale = scale,
+                            modifier = Modifier
+                                .fillMaxWidth(0.72f)
+                                .widthIn(max = 260.dp)
+                        )
+
+                        RepeatCard(
+                            playbackState = playbackState,
+                            onClick = { showRepeatDialog = true },
+                            scale = scale,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp * scale))
+                    Spacer(modifier = Modifier.height(10.dp * scale))
 
-                    // 4. One rounded pill with two buttons: Ringtone | Shuffle, with a thin divider
-                    RingtoneShufflePill(
-                        isShuffle = playbackState.isShuffle,
-                        onToggleShuffle = {
-                            playerManager.toggleShuffle()
-                            val isNowShuffle = !playbackState.isShuffle
-                            Toast.makeText(
-                                context,
-                                if (isNowShuffle) "Shuffle ON" else "Shuffle OFF",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        onOpenRingtone = {
-                            if (track != null) {
-                                showRingtoneDialog = true
-                            } else {
-                                Toast.makeText(context, "No track selected", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        scale = scale,
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 400.dp)
-                    )
+                    // Bottom section: Seekbar + Curved Transport Controls Dock
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp * scale),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp * scale)
+                    ) {
+                        CustomSeekbar(
+                            progress = sliderProgress,
+                            currentPosMs = displayPosMs,
+                            totalDurationMs = totalDuration,
+                            onSeekProgress = {
+                                isDraggingSlider = true
+                                sliderDragValue = it
+                            },
+                            onSeekFinished = {
+                                val targetMs = (sliderDragValue * totalDuration).toLong()
+                                playerManager.seekTo(targetMs)
+                                isDraggingSlider = false
+                            },
+                            scale = scale,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp)
+                        )
 
-                    // 5. Small pill with text-only options: 2x 3x 4x. Selected one highlighted
-                    SpeedPill(
-                        currentSpeed = playbackState.playbackSpeed,
-                        onSelectSpeed = { speed ->
-                            playerManager.setPlaybackSpeed(speed)
-                        },
-                        scale = scale,
-                        modifier = Modifier.widthIn(max = 260.dp)
-                    )
-
-                    // 6. Repeat card: repeat icon in a circle, "REPEAT COUNT" label, "Off" below, "Tap to set repeat" on the right. Whole card is tappable.
-                    RepeatCard(
-                        playbackState = playbackState,
-                        onClick = { showRepeatDialog = true },
-                        scale = scale,
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp)
-                    )
-
-                    // 7. Seekbar: thin track, thin vertical bar as thumb, small dot at the end. Times below.
-                    CustomSeekbar(
-                        progress = sliderProgress,
-                        currentPosMs = displayPosMs,
-                        totalDurationMs = totalDuration,
-                        onSeekProgress = {
-                            isDraggingSlider = true
-                            sliderDragValue = it
-                        },
-                        onSeekFinished = {
-                            val targetMs = (sliderDragValue * totalDuration).toLong()
-                            playerManager.seekTo(targetMs)
-                            isDraggingSlider = false
-                        },
-                        scale = scale,
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp)
-                    )
-
-                    // 8. Controls row: Replay-10, Previous, big Play/Pause with soft glow, Next, Forward-10 in curved rectangle design
-                    CurvedControlsRow(
-                        isPlaying = isPlaying,
-                        onReplay10 = { playerManager.seekBackward10() },
-                        onPrevious = { playerManager.previous() },
-                        onTogglePlayPause = { playerManager.togglePlayPause() },
-                        onNext = { playerManager.next() },
-                        onForward10 = { playerManager.seekForward10() },
-                        scale = scale,
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp * scale))
+                        CurvedControlsRow(
+                            isPlaying = isPlaying,
+                            onReplay10 = { playerManager.seekBackward10() },
+                            onPrevious = { playerManager.previous() },
+                            onTogglePlayPause = { playerManager.togglePlayPause() },
+                            onNext = { playerManager.next() },
+                            onForward10 = { playerManager.seekForward10() },
+                            scale = scale,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp)
+                        )
+                    }
                 }
             }
         }
@@ -443,60 +466,68 @@ fun NowPlayingScreen(
 // -----------------------------------------------------------------------------
 @Composable
 private fun TopBar(
-    songTitle: String,
     onBack: () -> Unit,
     scale: Float,
     modifier: Modifier = Modifier
 ) {
+    val btnSize = (42.dp * scale).coerceIn(38.dp, 46.dp)
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        IconButton(
+        Surface(
             onClick = onBack,
+            shape = CircleShape,
+            color = GlassStyle.cardBackground(),
+            border = GlassStyle.luminousBorder(width = 1.dp),
             modifier = Modifier
-                .size((42.dp * scale).coerceIn(36.dp, 48.dp))
+                .size(btnSize)
+                .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 22.dp)
                 .testTag("now_playing_back")
         ) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = "Dismiss Now Playing",
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size((28.dp * scale).coerceIn(24.dp, 32.dp))
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Dismiss Now Playing",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size((24.dp * scale).coerceIn(20.dp, 28.dp))
+                )
+            }
         }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Surface(
+            shape = CircleShape,
+            color = GlassStyle.cardBackground(),
+            border = GlassStyle.luminousBorder(width = 1.dp)
         ) {
-            Text(
-                text = "NOW PLAYING",
-                fontSize = ((11f * scale).coerceIn(10f, 13f)).sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(1.dp))
-            Text(
-                text = songTitle,
-                fontSize = ((12f * scale).coerceIn(11f, 14f)).sp,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Equalizer,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "NOW PLAYING",
+                    fontSize = ((11f * scale).coerceIn(10f, 12.5f)).sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
 
-        Spacer(
-            modifier = Modifier.size((42.dp * scale).coerceIn(36.dp, 48.dp))
-        )
+        Spacer(modifier = Modifier.size(btnSize))
     }
 }
 
 // -----------------------------------------------------------------------------
-// 2. Album Art Card
+// 2. Album Art Card (Compact, Normal Size, Rich Unwashed Gradient)
 // -----------------------------------------------------------------------------
 @Composable
 private fun AlbumArtCard(
@@ -506,95 +537,114 @@ private fun AlbumArtCard(
     scale: Float,
     modifier: Modifier = Modifier
 ) {
-    val cornerRadius = (28.dp * scale).coerceIn(20.dp, 36.dp)
+    val cornerRadius = (28.dp * scale).coerceIn(22.dp, 32.dp)
+
+    val playingScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f else 0.95f,
+        animationSpec = spring(
+            dampingRatio = 0.45f,
+            stiffness = 300f
+        ),
+        label = "art_playing_bounce"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "art_ring_pulse")
+    val ringPulse by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ring_scale"
+    )
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    // Deep rich mid-tone so the artwork card NEVER fades into white in Light Mode
+    val deepStudioMid = Color(0xFF3B1D70)
 
     Box(
         modifier = modifier
             .size(size)
             .aspectRatio(1f)
+            .graphicsLayer {
+                scaleX = playingScale
+                scaleY = playingScale
+            }
+            .shadow(
+                elevation = 16.dp,
+                shape = RoundedCornerShape(cornerRadius),
+                spotColor = primaryColor.copy(alpha = 0.45f)
+            )
+            .bouncyGlassTouch(scaleDown = 0.91f, cornerRadius = cornerRadius)
+            .animatedGlassShimmer(enabled = isPlaying, cornerRadius = cornerRadius)
             .clip(RoundedCornerShape(cornerRadius))
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f),
-                        MaterialTheme.colorScheme.surfaceVariant
+                        primaryColor,
+                        deepStudioMid,
+                        tertiaryColor.copy(alpha = 0.92f)
                     ),
                     start = Offset(0f, 0f),
                     end = Offset.Infinite
                 )
             )
+            .border(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.18f)
+                    )
+                ),
+                shape = RoundedCornerShape(cornerRadius)
+            )
             .drawBehind {
-                val centerOffset = Offset(size.toPx() / 2f, size.toPx() / 2f)
-                val maxRadius = (size.toPx() / 2f) * 0.92f
+                val centerOffset = Offset(this.size.width / 2f, this.size.height / 2f)
+                val maxRadius = (this.size.width / 2f) * 0.84f * (if (isPlaying) ringPulse else 1f)
 
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.12f),
+                    color = Color.White.copy(alpha = 0.16f),
                     radius = maxRadius,
                     center = centerOffset,
-                    style = Stroke(width = 1.5f)
+                    style = Stroke(width = 1.8.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.12f),
+                    radius = maxRadius * 0.72f,
+                    center = centerOffset,
+                    style = Stroke(width = 1.4.dp.toPx())
                 )
                 drawCircle(
                     color = Color.White.copy(alpha = 0.08f),
-                    radius = maxRadius * 0.68f,
+                    radius = maxRadius * 0.48f,
                     center = centerOffset,
-                    style = Stroke(width = 1.2f)
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.05f),
-                    radius = maxRadius * 0.42f,
-                    center = centerOffset,
-                    style = Stroke(width = 1.0f)
+                    style = Stroke(width = 1.2.dp.toPx())
                 )
             }
             .testTag("now_playing_artwork"),
         contentAlignment = Alignment.Center
     ) {
-        Column(
+        val circleSize = (64.dp * scale).coerceIn(52.dp, 74.dp)
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding((16.dp * scale).coerceIn(12.dp, 24.dp)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .size(circleSize)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.20f))
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.45f),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            val circleSize = (56.dp * scale).coerceIn(44.dp, 70.dp)
-            Box(
-                modifier = Modifier
-                    .size(circleSize)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = "Music Art",
-                    tint = Color.White,
-                    modifier = Modifier.size(circleSize * 0.55f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height((10.dp * scale).coerceIn(6.dp, 14.dp)))
-
-            Text(
-                text = track?.displayTitle ?: "Tuny Music",
-                fontSize = ((14f * scale).coerceIn(12f, 16f)).sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = track?.displayArtist ?: "Offline Library",
-                fontSize = ((11.5f * scale).coerceIn(10f, 13f)).sp,
-                color = Color.White.copy(alpha = 0.78f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.Equalizer else Icons.Default.MusicNote,
+                contentDescription = track?.displayTitle ?: "Music Art",
+                tint = Color.White,
+                modifier = Modifier.size(circleSize * 0.52f)
             )
         }
     }
@@ -611,26 +661,29 @@ private fun SongTitleArtistBlock(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            fontSize = ((20f * scale).coerceIn(17f, 24f)).sp,
+            fontSize = ((20f * scale).coerceIn(17.5f, 23f)).sp,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("now_playing_title")
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = artist,
             style = MaterialTheme.typography.bodyMedium,
-            fontSize = ((13.5f * scale).coerceIn(11.5f, 15f)).sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            fontSize = ((13.5f * scale).coerceIn(12f, 15f)).sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -640,7 +693,7 @@ private fun SongTitleArtistBlock(
 }
 
 // -----------------------------------------------------------------------------
-// 4. One Rounded Pill with Two Buttons: Ringtone | Shuffle
+// 4. One Rounded Glass Pill with Two Buttons: Ringtone | Shuffle
 // -----------------------------------------------------------------------------
 @Composable
 private fun RingtoneShufflePill(
@@ -650,13 +703,14 @@ private fun RingtoneShufflePill(
     scale: Float,
     modifier: Modifier = Modifier
 ) {
-    val pillHeight = (40.dp * scale).coerceIn(36.dp, 46.dp)
-    val corner = (20.dp * scale).coerceIn(18.dp, 23.dp)
+    val pillHeight = (44.dp * scale).coerceIn(40.dp, 48.dp)
+    val corner = (22.dp * scale).coerceIn(20.dp, 24.dp)
 
     Surface(
         shape = RoundedCornerShape(corner),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+        color = GlassStyle.cardBackground(),
+        border = GlassStyle.luminousBorder(width = 1.2.dp),
+        shadowElevation = 2.dp,
         modifier = modifier.height(pillHeight)
     ) {
         Row(
@@ -674,13 +728,13 @@ private fun RingtoneShufflePill(
                     imageVector = Icons.Default.RingVolume,
                     contentDescription = "Set Ringtone",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size((16.dp * scale).coerceIn(14.dp, 18.dp))
+                    modifier = Modifier.size((17.dp * scale).coerceIn(15.dp, 19.dp))
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     text = "Ringtone",
-                    fontSize = ((12.5f * scale).coerceIn(11f, 14f)).sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = ((13f * scale).coerceIn(11.5f, 14.5f)).sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -688,8 +742,8 @@ private fun RingtoneShufflePill(
             Box(
                 modifier = Modifier
                     .width(1.dp)
-                    .fillMaxHeight(0.6f)
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    .fillMaxHeight(0.58f)
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
             )
 
             PressableRow(
@@ -708,15 +762,15 @@ private fun RingtoneShufflePill(
                     contentDescription = "Shuffle",
                     tint = if (isShuffle) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size((16.dp * scale).coerceIn(14.dp, 18.dp))
+                    modifier = Modifier.size((17.dp * scale).coerceIn(15.dp, 19.dp))
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     text = if (isShuffle) "Shuffle ON" else "Shuffle",
-                    fontSize = ((12.5f * scale).coerceIn(11f, 14f)).sp,
-                    fontWeight = if (isShuffle) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = ((13f * scale).coerceIn(11.5f, 14.5f)).sp,
+                    fontWeight = if (isShuffle) FontWeight.Bold else FontWeight.SemiBold,
                     color = if (isShuffle) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -724,7 +778,7 @@ private fun RingtoneShufflePill(
 }
 
 // -----------------------------------------------------------------------------
-// 5. Small Pill with Text-Only Options: 2x 3x 4x
+// 5. Small Frosted Glass Pill with Speed Options: 2x 3x 4x
 // -----------------------------------------------------------------------------
 @Composable
 private fun SpeedPill(
@@ -734,21 +788,22 @@ private fun SpeedPill(
     modifier: Modifier = Modifier
 ) {
     val speedOptions = listOf(2.0f, 3.0f, 4.0f)
-    val pillHeight = (34.dp * scale).coerceIn(30.dp, 38.dp)
-    val corner = (17.dp * scale).coerceIn(15.dp, 19.dp)
+    val pillHeight = (38.dp * scale).coerceIn(34.dp, 42.dp)
+    val corner = (19.dp * scale).coerceIn(17.dp, 21.dp)
 
     Surface(
         shape = RoundedCornerShape(corner),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
+        color = GlassStyle.cardBackground(),
+        border = GlassStyle.luminousBorder(width = 1.2.dp),
+        shadowElevation = 2.dp,
         modifier = modifier.height(pillHeight)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             speedOptions.forEach { speed ->
                 val isSelected = (currentSpeed == speed)
@@ -765,8 +820,8 @@ private fun SpeedPill(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(0.85f)
-                        .padding(horizontal = 2.dp)
+                        .fillMaxHeight()
+                        .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = corner)
                         .graphicsLayer {
                             scaleX = pressScale
                             scaleY = pressScale
@@ -787,10 +842,10 @@ private fun SpeedPill(
                 ) {
                     Text(
                         text = label,
-                        fontSize = ((12.5f * scale).coerceIn(11f, 14f)).sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = ((12.5f * scale).coerceIn(11.5f, 14f)).sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -799,7 +854,7 @@ private fun SpeedPill(
 }
 
 // -----------------------------------------------------------------------------
-// 6. Repeat Card
+// 6. Repeat Count Glass Card
 // -----------------------------------------------------------------------------
 @Composable
 private fun RepeatCard(
@@ -808,8 +863,8 @@ private fun RepeatCard(
     scale: Float,
     modifier: Modifier = Modifier
 ) {
-    val corner = (18.dp * scale).coerceIn(14.dp, 22.dp)
-    val circleSize = (38.dp * scale).coerceIn(32.dp, 42.dp)
+    val corner = (20.dp * scale).coerceIn(16.dp, 22.dp)
+    val circleSize = (40.dp * scale).coerceIn(34.dp, 44.dp)
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -821,13 +876,15 @@ private fun RepeatCard(
 
     Surface(
         shape = RoundedCornerShape(corner),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(
-            1.dp,
-            if (playbackState.isRepeatActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+        color = GlassStyle.cardBackground(isHighlighted = playbackState.isRepeatActive),
+        border = GlassStyle.luminousBorder(
+            width = if (playbackState.isRepeatActive) 1.5.dp else 1.2.dp,
+            isHighlighted = playbackState.isRepeatActive
         ),
+        shadowElevation = 2.dp,
         modifier = modifier
+            .bouncyGlassTouch(scaleDown = 0.91f, cornerRadius = corner)
+            .animatedGlassShimmer(enabled = playbackState.isRepeatActive, cornerRadius = corner)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -843,8 +900,8 @@ private fun RepeatCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = (14.dp * scale).coerceIn(10.dp, 18.dp),
-                    vertical = (9.dp * scale).coerceIn(7.dp, 12.dp)
+                    horizontal = (14.dp * scale).coerceIn(12.dp, 18.dp),
+                    vertical = (10.dp * scale).coerceIn(8.dp, 13.dp)
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -853,17 +910,21 @@ private fun RepeatCard(
                     .size(circleSize)
                     .clip(CircleShape)
                     .background(
-                        if (playbackState.isRepeatActive) MaterialTheme.colorScheme.primaryContainer
+                        if (playbackState.isRepeatActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                         else MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (playbackState.repeatCountTotal == 1) Icons.Default.RepeatOne else Icons.Default.Repeat,
                     contentDescription = "Repeat",
-                    tint = if (playbackState.isRepeatActive) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(circleSize * 0.55f)
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(circleSize * 0.52f)
                 )
             }
 
@@ -881,28 +942,35 @@ private fun RepeatCard(
                     text = when {
                         !playbackState.isRepeatActive -> "Off"
                         playbackState.isInfiniteRepeat -> "Infinite (∞)"
-                        playbackState.repeatCountTotal == 1 -> "1 Time (Remaining: ${playbackState.remainingCount})"
-                        else -> "${playbackState.repeatCountTotal} Times (Remaining: ${playbackState.remainingCount})"
+                        playbackState.repeatCountTotal == 1 -> "1 Time (Rem: ${playbackState.remainingCount})"
+                        else -> "${playbackState.repeatCountTotal} Times (Rem: ${playbackState.remainingCount})"
                     },
-                    fontSize = ((12.5f * scale).coerceIn(11.5f, 14.5f)).sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = ((13f * scale).coerceIn(11.5f, 14.5f)).sp,
+                    fontWeight = FontWeight.Bold,
                     color = if (playbackState.isRepeatActive) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            Text(
-                text = if (playbackState.isRepeatActive) "Change repeat" else "Tap to set repeat",
-                fontSize = ((11.5f * scale).coerceIn(10.5f, 13f)).sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+            ) {
+                Text(
+                    text = if (playbackState.isRepeatActive) "Change" else "Set repeat",
+                    fontSize = ((11.5f * scale).coerceIn(10.5f, 12.5f)).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                )
+            }
         }
     }
 }
 
 // -----------------------------------------------------------------------------
-// 7. Custom Seekbar
+// 7. Custom Seekbar (High-Contrast Track in Both Light & Dark Mode)
 // -----------------------------------------------------------------------------
 @Composable
 private fun CustomSeekbar(
@@ -915,7 +983,8 @@ private fun CustomSeekbar(
     modifier: Modifier = Modifier
 ) {
     val activeTrackColor = MaterialTheme.colorScheme.primary
-    val inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+    // High-contrast inactive track so the full bar is clearly visible in Light & Dark modes
+    val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     val thumbColor = MaterialTheme.colorScheme.primary
 
     Column(
@@ -954,7 +1023,7 @@ private fun CustomSeekbar(
                     .fillMaxWidth()
                     .height((18.dp * scale).coerceIn(16.dp, 22.dp))
             ) {
-                val trackHeight = 3.5.dp.toPx()
+                val trackHeight = 4.dp.toPx()
                 val centerY = size.height / 2f
                 val clampedProgress = progress.coerceIn(0f, 1f)
                 val thumbX = clampedProgress * size.width
@@ -975,20 +1044,22 @@ private fun CustomSeekbar(
                     )
                 }
 
-                val thumbWidth = 2.5.dp.toPx()
-                val thumbHeight = 15.dp.toPx()
-                drawRoundRect(
-                    color = thumbColor,
-                    topLeft = Offset(thumbX - thumbWidth / 2f, centerY - thumbHeight / 2f),
-                    size = Size(thumbWidth, thumbHeight),
-                    cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f)
+                // Glowing circular thumb with inner white core
+                val outerRadius = 7.dp.toPx()
+                drawCircle(
+                    color = thumbColor.copy(alpha = 0.25f),
+                    radius = outerRadius * 1.45f,
+                    center = Offset(thumbX, centerY)
                 )
-
-                val dotRadius = 4.dp.toPx()
                 drawCircle(
                     color = thumbColor,
-                    radius = dotRadius,
-                    center = Offset(thumbX, centerY + thumbHeight / 2f)
+                    radius = outerRadius,
+                    center = Offset(thumbX, centerY)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = outerRadius * 0.42f,
+                    center = Offset(thumbX, centerY)
                 )
             }
         }
@@ -996,27 +1067,27 @@ private fun CustomSeekbar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 2.dp),
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = AudioTrack.formatDuration(currentPosMs),
-                fontSize = ((11.5f * scale).coerceIn(10.5f, 13.5f)).sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                fontSize = ((12f * scale).coerceIn(11f, 13.5f)).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = AudioTrack.formatDuration(totalDurationMs),
-                fontSize = ((11.5f * scale).coerceIn(10.5f, 13.5f)).sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                fontSize = ((12f * scale).coerceIn(11f, 13.5f)).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
 
 // -----------------------------------------------------------------------------
-// 8. Controls Row
+// 8. Frosted Glass Controls Row
 // -----------------------------------------------------------------------------
 @Composable
 private fun CurvedControlsRow(
@@ -1029,20 +1100,21 @@ private fun CurvedControlsRow(
     scale: Float,
     modifier: Modifier = Modifier
 ) {
-    val corner = (22.dp * scale).coerceIn(18.dp, 26.dp)
+    val corner = (24.dp * scale).coerceIn(20.dp, 28.dp)
 
     Surface(
         shape = RoundedCornerShape(corner),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
+        color = GlassStyle.floatingBarBackground(),
+        border = GlassStyle.luminousBorder(width = 1.2.dp, isHighlighted = isPlaying),
+        shadowElevation = 6.dp,
         modifier = modifier.testTag("now_playing_curved_controls")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = (10.dp * scale).coerceIn(8.dp, 16.dp),
-                    vertical = (7.dp * scale).coerceIn(5.dp, 10.dp)
+                    horizontal = (12.dp * scale).coerceIn(8.dp, 16.dp),
+                    vertical = (8.dp * scale).coerceIn(6.dp, 12.dp)
                 ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -1051,7 +1123,7 @@ private fun CurvedControlsRow(
                 onClick = onReplay10,
                 icon = Icons.Default.FastRewind,
                 contentDescription = "Rewind 10 seconds",
-                iconSize = (23.dp * scale).coerceIn(21.dp, 27.dp),
+                iconSize = (22.dp * scale).coerceIn(20.dp, 26.dp),
                 buttonSize = (42.dp * scale).coerceIn(38.dp, 46.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 testTag = "now_playing_rewind10"
@@ -1061,13 +1133,13 @@ private fun CurvedControlsRow(
                 onClick = onPrevious,
                 icon = Icons.Default.SkipPrevious,
                 contentDescription = "Previous",
-                iconSize = (29.dp * scale).coerceIn(25.dp, 33.dp),
+                iconSize = (28.dp * scale).coerceIn(24.dp, 32.dp),
                 buttonSize = (44.dp * scale).coerceIn(40.dp, 48.dp),
                 tint = MaterialTheme.colorScheme.onSurface,
                 testTag = "now_playing_prev"
             )
 
-            val playButtonSize = (58.dp * scale).coerceIn(52.dp, 66.dp)
+            val playButtonSize = (58.dp * scale).coerceIn(52.dp, 64.dp)
             val playInteractionSource = remember { MutableInteractionSource() }
             val isPlayPressed by playInteractionSource.collectIsPressedAsState()
             val playPressScale by animateFloatAsState(
@@ -1088,22 +1160,21 @@ private fun CurvedControlsRow(
                 Box(
                     modifier = Modifier
                         .size(playButtonSize)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            spotColor = MaterialTheme.colorScheme.primary
+                        )
+                        .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = playButtonSize / 2)
                         .clip(CircleShape)
                         .background(
-                            Brush.radialGradient(
+                            Brush.linearGradient(
                                 colors = listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                    Color.Transparent
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                                 )
                             )
                         )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(playButtonSize)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
                         .clickable(
                             interactionSource = playInteractionSource,
                             indication = null
@@ -1115,7 +1186,7 @@ private fun CurvedControlsRow(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(playButtonSize * 0.58f)
+                        modifier = Modifier.size(playButtonSize * 0.56f)
                     )
                 }
             }
@@ -1124,7 +1195,7 @@ private fun CurvedControlsRow(
                 onClick = onNext,
                 icon = Icons.Default.SkipNext,
                 contentDescription = "Next",
-                iconSize = (29.dp * scale).coerceIn(25.dp, 33.dp),
+                iconSize = (28.dp * scale).coerceIn(24.dp, 32.dp),
                 buttonSize = (44.dp * scale).coerceIn(40.dp, 48.dp),
                 tint = MaterialTheme.colorScheme.onSurface,
                 testTag = "now_playing_next"
@@ -1134,7 +1205,7 @@ private fun CurvedControlsRow(
                 onClick = onForward10,
                 icon = Icons.Default.FastForward,
                 contentDescription = "Forward 10 seconds",
-                iconSize = (23.dp * scale).coerceIn(21.dp, 27.dp),
+                iconSize = (22.dp * scale).coerceIn(20.dp, 26.dp),
                 buttonSize = (42.dp * scale).coerceIn(38.dp, 46.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 testTag = "now_playing_forward10"
@@ -1167,11 +1238,13 @@ private fun ControlIconButton(
     Box(
         modifier = Modifier
             .size(buttonSize)
+            .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = buttonSize / 2)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
             .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null
@@ -1204,6 +1277,7 @@ private fun PressableRow(
 
     Row(
         modifier = modifier
+            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 20.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -1230,7 +1304,9 @@ private fun MagicRemixBadge(
         shape = CircleShape,
         color = SunsetPink.copy(alpha = 0.18f),
         border = BorderStroke(1.dp, SunsetPink.copy(alpha = 0.4f)),
-        modifier = modifier.clickable { onStop() }
+        modifier = modifier
+            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 16.dp)
+            .clickable { onStop() }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp * scale, vertical = 4.dp * scale),

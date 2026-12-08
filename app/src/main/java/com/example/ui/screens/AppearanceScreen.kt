@@ -1,12 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,21 +34,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.ThemeAccent
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.bouncyGlassTouch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceScreen(
     currentThemeMode: ThemeMode,
@@ -72,7 +73,9 @@ fun AppearanceScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
-                        modifier = Modifier.testTag("appearance_back_button")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 20.dp)
+                            .testTag("appearance_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -87,80 +90,107 @@ fun AppearanceScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 20.dp)
-                .verticalScroll(rememberScrollState())
         ) {
-            Spacer(modifier = Modifier.height(10.dp))
+            AnimatedGlassBackdrop(intensity = 0.8f)
 
-            // Section 1: Theme Mode
-            Text(
-                text = "THEME MODE",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ThemeModeCard(
-                    title = "System Default",
-                    subtitle = "Follows phone settings",
-                    icon = Icons.Default.SettingsBrightness,
-                    isSelected = currentThemeMode == ThemeMode.SYSTEM,
-                    onClick = { onThemeModeSelected(ThemeMode.SYSTEM) },
-                    testTag = "theme_mode_system"
-                )
-                ThemeModeCard(
-                    title = "Light",
-                    subtitle = "Bright, high-contrast Bento style",
-                    icon = Icons.Default.LightMode,
-                    isSelected = currentThemeMode == ThemeMode.LIGHT,
-                    onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
-                    testTag = "theme_mode_light"
-                )
-                ThemeModeCard(
-                    title = "Dark",
-                    subtitle = "Comfortable night contrast",
-                    icon = Icons.Default.DarkMode,
-                    isSelected = currentThemeMode == ThemeMode.DARK,
-                    onClick = { onThemeModeSelected(ThemeMode.DARK) },
-                    testTag = "theme_mode_dark"
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Section 2: Accent Color
-            Text(
-                text = "ACCENT COLOR",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                ThemeAccent.values().forEach { accent ->
-                    AccentColorCard(
-                        accent = accent,
-                        isSelected = currentAccent == accent,
-                        onClick = { onAccentSelected(accent) },
-                        testTag = "accent_${accent.name.lowercase()}"
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Section 1: Theme Mode
+                Text(
+                    text = "THEME MODE",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThemeModeCard(
+                        title = "System Default",
+                        subtitle = "Follows phone settings",
+                        icon = Icons.Default.SettingsBrightness,
+                        isSelected = currentThemeMode == ThemeMode.SYSTEM,
+                        onClick = { onThemeModeSelected(ThemeMode.SYSTEM) },
+                        testTag = "theme_mode_system"
+                    )
+                    ThemeModeCard(
+                        title = "Light",
+                        subtitle = "Bright, clean frosted glass style",
+                        icon = Icons.Default.LightMode,
+                        isSelected = currentThemeMode == ThemeMode.LIGHT,
+                        onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
+                        testTag = "theme_mode_light"
+                    )
+                    ThemeModeCard(
+                        title = "Dark",
+                        subtitle = "Deep night glass contrast",
+                        icon = Icons.Default.DarkMode,
+                        isSelected = currentThemeMode == ThemeMode.DARK,
+                        onClick = { onThemeModeSelected(ThemeMode.DARK) },
+                        testTag = "theme_mode_dark"
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(28.dp))
+
+                // Section 2: Accent Color (12 rich colors in a clean 2-column grid)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ACCENT COLOR",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "${ThemeAccent.values().size} colors",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val accents = ThemeAccent.values().toList()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    accents.chunked(2).forEach { rowAccents ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowAccents.forEach { accent ->
+                                AccentColorCard(
+                                    accent = accent,
+                                    isSelected = currentAccent == accent,
+                                    onClick = { onAccentSelected(accent) },
+                                    testTag = "accent_${accent.name.lowercase()}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowAccents.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(36.dp))
+            }
         }
     }
 }
@@ -177,16 +207,15 @@ private fun ThemeModeCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .bouncyGlassTouch(scaleDown = 0.93f, cornerRadius = 20.dp)
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-        else MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+        color = GlassStyle.cardBackground(isSelected = isSelected),
+        border = GlassStyle.luminousBorder(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            isSelected = isSelected
         )
     ) {
         Row(
@@ -252,38 +281,58 @@ private fun AccentColorCard(
     accent: ThemeAccent,
     isSelected: Boolean,
     onClick: () -> Unit,
-    testTag: String = ""
+    testTag: String = "",
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
-            .width(150.dp)
+        modifier = modifier
+            .bouncyGlassTouch(scaleDown = 0.90f, cornerRadius = 18.dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isSelected) accent.primaryColor.copy(alpha = 0.14f) else GlassStyle.cardBackground(),
         border = androidx.compose.foundation.BorderStroke(
-            2.dp,
+            if (isSelected) 2.dp else 1.dp,
             if (isSelected) accent.primaryColor
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(accent.primaryColor)
-            )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.45f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = accent.displayName,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (isSelected) accent.primaryColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

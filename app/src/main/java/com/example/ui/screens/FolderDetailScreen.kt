@@ -94,12 +94,17 @@ import androidx.compose.ui.unit.sp
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
 import com.example.playback.PlaybackState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import com.example.ui.components.FancySelectionBottomBar
 import com.example.ui.components.MiniPlayerBar
-import com.example.ui.components.MultiSelectLogo
 import com.example.ui.components.TrackArtwork
 import com.example.ui.dialogs.FolderTimerDialog
 import com.example.ui.dialogs.TrackOptionsDialog
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.animatedGlassShimmer
+import com.example.ui.theme.bouncyGlassTouch
 import com.example.util.toProperTitleCase
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -117,6 +122,7 @@ fun FolderDetailScreen(
     onBack: () -> Unit,
     onPlayTrack: (AudioTrack, List<AudioTrack>) -> Unit,
     onPlayFolder: (List<AudioTrack>, Int, Boolean) -> Unit,
+    onCancelTimer: (() -> Unit)? = null,
     onResumeFolder: ((List<AudioTrack>) -> Unit)? = null,
     onMagicRemix: ((List<AudioTrack>) -> Unit)? = null,
     onReorder: (List<AudioTrack>) -> Unit,
@@ -148,9 +154,9 @@ fun FolderDetailScreen(
     val selectedTracks = remember { mutableStateListOf<AudioTrack>() }
 
     // Local tracks list state for instant UI reordering and sync
-    var localTracks by remember(folder.tracks) { mutableStateOf(folder.tracks) }
+    var localTracks by remember(folder.id, folder.name, folder.tracks) { mutableStateOf(folder.tracks) }
 
-    LaunchedEffect(folder.tracks) {
+    LaunchedEffect(folder.id, folder.name, folder.tracks) {
         localTracks = folder.tracks
     }
 
@@ -161,7 +167,13 @@ fun FolderDetailScreen(
     if (showTimerDialog) {
         FolderTimerDialog(
             folderName = folder.name,
+            isTimerActive = playbackState?.isFolderTimerActive == true,
+            remainingTimeText = playbackState?.folderTimerFormattedRemaining ?: "",
             onDismiss = { showTimerDialog = false },
+            onCancelTimer = {
+                showTimerDialog = false
+                onCancelTimer?.invoke()
+            },
             onConfirm = { minutes ->
                 showTimerDialog = false
                 onPlayFolder(localTracks, minutes, isShuffleSelected)
@@ -552,7 +564,7 @@ fun FolderDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (folder.id > 0) "${folder.tracks.size} tracks • Custom Folder" else "${folder.tracks.size} tracks • Device Folder",
+                                text = if (folder.id > 0) "${localTracks.size} tracks • Custom Folder" else "${localTracks.size} tracks • Device Folder",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -561,7 +573,9 @@ fun FolderDetailScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = onBack,
-                            modifier = Modifier.testTag("folder_detail_back")
+                            modifier = Modifier
+                                .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 20.dp)
+                                .testTag("folder_detail_back")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -571,29 +585,10 @@ fun FolderDetailScreen(
                     },
                     actions = {
                         IconButton(
-                            onClick = {
-                                isMultiSelectMode = true
-                                selectedTracks.clear()
-                            },
-                            modifier = Modifier.testTag("folder_detail_multi_select")
-                        ) {
-                            MultiSelectLogo(size = 22.dp)
-                        }
-
-                        IconButton(
-                            onClick = { showTimerDialog = true },
-                            modifier = Modifier.testTag("folder_detail_timer")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Timer,
-                                contentDescription = "Play for timer",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        IconButton(
                             onClick = { showMenu = true },
-                            modifier = Modifier.testTag("folder_detail_more_menu")
+                            modifier = Modifier
+                                .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 20.dp)
+                                .testTag("folder_detail_more_menu")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
@@ -680,7 +675,9 @@ fun FolderDetailScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shape = CircleShape,
-                    modifier = Modifier.testTag("folder_detail_add_tracks_fab")
+                    modifier = Modifier
+                        .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 28.dp)
+                        .testTag("folder_detail_add_tracks_fab")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -736,9 +733,19 @@ fun FolderDetailScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.background
+                        )
+                    )
+                )
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            AnimatedGlassBackdrop()
             val screenWidth = maxWidth
             val gridColumns = when {
                 screenWidth >= 840.dp -> 3
@@ -747,18 +754,15 @@ fun FolderDetailScreen(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Action Banner Bento Card (Hidden during multi-select to keep focus clean)
+                // Action Banner Frosted Glass Card (Hidden during multi-select to keep focus clean)
                 if (!isMultiSelectMode) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
-                        )
+                        shape = RoundedCornerShape(22.dp),
+                        color = GlassStyle.cardBackground(),
+                        border = GlassStyle.luminousBorder(width = 1.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -773,6 +777,7 @@ fun FolderDetailScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(42.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
                                     .testTag("folder_detail_play_all"),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -802,6 +807,7 @@ fun FolderDetailScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(42.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
                                     .testTag("folder_detail_resume"),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -845,6 +851,7 @@ fun FolderDetailScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(42.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
                                     .testTag("folder_detail_shuffle"),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -873,37 +880,74 @@ fun FolderDetailScreen(
                                 )
                             }
 
-                            // 4. Play For (Timer) Button
-                            OutlinedButton(
-                                onClick = { showTimerDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .testTag("folder_detail_play_for"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                enabled = localTracks.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Default.Timer,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    "Timer",
-                                    fontWeight = FontWeight.Medium,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
+                            // 4. Play For (Timer) Button — Tapping again while active cancels the timer!
+                            val isTimerActive = playbackState?.isFolderTimerActive == true
+                            if (isTimerActive) {
+                                FilledTonalButton(
+                                    onClick = { onCancelTimer?.invoke() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
+                                        .testTag("folder_detail_play_for"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Cancel timer",
+                                        modifier = Modifier.size(15.dp),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = playbackState?.folderTimerFormattedRemaining ?: "Cancel",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { showTimerDialog = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
+                                        .testTag("folder_detail_play_for"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    enabled = localTracks.isNotEmpty()
+                                ) {
+                                    Icon(
+                                        Icons.Default.Timer,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        "Timer",
+                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -1081,7 +1125,9 @@ fun FolderDetailScreen(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 20.dp)
+                                    .animatedGlassShimmer(enabled = isCurrent && isPlaying, cornerRadius = 20.dp)
+                                    .clip(RoundedCornerShape(20.dp))
                                     .combinedClickable(
                                         onClick = {
                                             if (isMultiSelectMode) {
@@ -1092,7 +1138,12 @@ fun FolderDetailScreen(
                                                     selectedTracks.add(track)
                                                 }
                                             } else {
-                                                onPlayTrack(track, localTracks)
+                                                if (!isCurrent) {
+                                                    onPlayTrack(track, localTracks)
+                                                } else if (!isPlaying) {
+                                                    onPlayPause?.invoke()
+                                                }
+                                                onOpenNowPlaying?.invoke()
                                             }
                                         },
                                         onLongClick = {
@@ -1112,15 +1163,15 @@ fun FolderDetailScreen(
                                         }
                                     )
                                     .testTag("folder_track_${track.id}"),
-                                shape = RoundedCornerShape(16.dp),
-                                color = when {
-                                    isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f)
-                                    isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                    else -> MaterialTheme.colorScheme.surface
-                                },
-                                border = androidx.compose.foundation.BorderStroke(
-                                    if (isSelected) 1.5.dp else 1.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+                                shape = RoundedCornerShape(20.dp),
+                                color = GlassStyle.cardBackground(
+                                    isSelected = isSelected,
+                                    isHighlighted = isCurrent
+                                ),
+                                border = GlassStyle.luminousBorder(
+                                    width = if (isSelected || isCurrent) 1.5.dp else 1.dp,
+                                    isSelected = isSelected,
+                                    isHighlighted = isCurrent
                                 )
                             ) {
                                 Row(

@@ -126,8 +126,14 @@ import com.example.ui.components.LoopifyLogo
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TrackItemCard
 import com.example.ui.dialogs.FolderOptionsDialog
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.animatedGlassShimmer
+import com.example.ui.theme.bouncyGlassTouch
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
 
@@ -706,7 +712,9 @@ fun HomeScreen(
                         navigationIcon = {
                             IconButton(
                                 onClick = onOpenDrawer,
-                                modifier = Modifier.testTag("nav_drawer_button")
+                                modifier = Modifier
+                                    .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 20.dp)
+                                    .testTag("nav_drawer_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Menu,
@@ -746,18 +754,19 @@ fun HomeScreen(
                     )
                 }
 
-                // Sleek, compact segmented pill tabs (eliminates gap)
+                // Sleek, compact frosted glass segmented pill tabs
                 if (!isMultiSelectMode) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = GlassStyle.cardBackground(),
+                        border = GlassStyle.luminousBorder(width = 1.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 6.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             val allAudiosSelected = selectedTabIndex == 0
                             Surface(
@@ -766,11 +775,14 @@ fun HomeScreen(
                                         pagerState.animateScrollToPage(0)
                                     }
                                 },
-                                shape = RoundedCornerShape(11.dp),
-                                color = if (allAudiosSelected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (allAudiosSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                shadowElevation = if (allAudiosSelected) 4.dp else 0.dp,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(36.dp)
+                                    .height(38.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                                    .animatedGlassShimmer(enabled = allAudiosSelected, cornerRadius = 14.dp)
                                     .testTag("tab_all_audios")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -790,11 +802,14 @@ fun HomeScreen(
                                         pagerState.animateScrollToPage(1)
                                     }
                                 },
-                                shape = RoundedCornerShape(11.dp),
-                                color = if (foldersSelected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (foldersSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                shadowElevation = if (foldersSelected) 4.dp else 0.dp,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(36.dp)
+                                    .height(38.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                                    .animatedGlassShimmer(enabled = foldersSelected, cornerRadius = 14.dp)
                                     .testTag("tab_folders")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -894,8 +909,18 @@ fun HomeScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.background
+                        )
+                    )
+                )
                 .padding(padding)
         ) {
+            AnimatedGlassBackdrop()
             val screenWidth = maxWidth
             val gridColumns = when {
                 screenWidth >= 840.dp -> 3
@@ -1009,13 +1034,12 @@ fun HomeScreen(
                                                 selectedTracks.add(track)
                                             }
                                         } else {
-                                            if (isCurrent && playbackState.isPlaying) {
-                                                onOpenNowPlaying()
-                                            } else if (isCurrent) {
-                                                playerManager.play()
-                                            } else {
+                                            if (!isCurrent) {
                                                 playerManager.playTrack(track, filteredTracks)
+                                            } else if (!playbackState.isPlaying) {
+                                                playerManager.play()
                                             }
+                                            onOpenNowPlaying()
                                         }
                                     },
                                     onLongClick = {
@@ -1427,14 +1451,11 @@ fun BottomOneHandedDock(
     }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f),
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
-        ),
+        shape = RoundedCornerShape(26.dp),
+        color = GlassStyle.floatingBarBackground(),
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp,
+        border = GlassStyle.luminousBorder(width = 1.dp),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -1543,6 +1564,7 @@ fun BottomOneHandedDock(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
+                            .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 18.dp)
                             .testTag("search_toggle_button")
                     ) {
                         Row(
@@ -1573,6 +1595,7 @@ fun BottomOneHandedDock(
                             onClick = { showSortMenu = true },
                             modifier = Modifier
                                 .size(44.dp)
+                                .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 22.dp)
                                 .clip(CircleShape)
                                 .testTag("sort_menu_button")
                         ) {
@@ -1658,6 +1681,7 @@ fun BottomOneHandedDock(
                             onClick = onCreateFolderClick,
                             modifier = Modifier
                                 .size(44.dp)
+                                .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 22.dp)
                                 .background(
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                     shape = CircleShape

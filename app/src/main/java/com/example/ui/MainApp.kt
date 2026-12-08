@@ -59,11 +59,16 @@ fun MainApp(
     val playbackState by viewModel.playbackState.collectAsState()
 
     var currentScreen by remember { mutableStateOf(Screen.SPLASH) }
+    var previousScreenBeforeNowPlaying by remember { mutableStateOf(Screen.HOME) }
     var selectedFolderId by remember { mutableStateOf<Long?>(null) }
+    var selectedDeviceFolderName by remember { mutableStateOf<String?>(null) }
 
     val targetScreen by viewModel.targetScreen.collectAsState()
     LaunchedEffect(targetScreen) {
         targetScreen?.let {
+            if (it == Screen.NOW_PLAYING && currentScreen != Screen.NOW_PLAYING && currentScreen != Screen.SPLASH) {
+                previousScreenBeforeNowPlaying = currentScreen
+            }
             currentScreen = it
             viewModel.clearTargetScreen()
         }
@@ -77,17 +82,50 @@ fun MainApp(
         }
     }
 
-    val activeUserFolder = remember(uiState.userFolders, selectedFolderId) {
-        uiState.userFolders.find { it.id == selectedFolderId } ?: UserFolder(
-            id = selectedFolderId ?: 0L,
-            name = "Folder"
-        )
+    val activeUserFolder = remember(uiState.userFolders, uiState.deviceFolders, selectedFolderId, selectedDeviceFolderName) {
+        val folderId = selectedFolderId
+        if (folderId != null && folderId > 0L) {
+            uiState.userFolders.find { it.id == folderId } ?: UserFolder(
+                id = folderId,
+                name = "Folder"
+            )
+        } else {
+            val devName = selectedDeviceFolderName
+            val devFolder = uiState.deviceFolders.find { it.name == devName }
+            if (devFolder != null) {
+                UserFolder(
+                    id = -1L,
+                    name = devFolder.name,
+                    tracks = devFolder.tracks
+                )
+            } else {
+                UserFolder(
+                    id = folderId ?: 0L,
+                    name = devName ?: "Folder"
+                )
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = currentScreen,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(
+                    animationSpec = androidx.compose.animation.core.tween(220)
+                ) + androidx.compose.animation.scaleIn(
+                    initialScale = 0.965f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                    )
+                )) togetherWith (androidx.compose.animation.fadeOut(
+                    animationSpec = androidx.compose.animation.core.tween(170)
+                ) + androidx.compose.animation.scaleOut(
+                    targetScale = 0.985f,
+                    animationSpec = androidx.compose.animation.core.tween(170)
+                ))
+            },
             label = "screen_transition"
         ) { screen ->
             when (screen) {
@@ -136,9 +174,18 @@ fun MainApp(
                             onRequestPermission = onRequestPermissions,
                             onRefreshTracks = { viewModel.refreshTracks(showFeedback = true) },
                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onOpenNowPlaying = { currentScreen = Screen.NOW_PLAYING },
+                            onOpenNowPlaying = {
+                                previousScreenBeforeNowPlaying = Screen.HOME
+                                currentScreen = Screen.NOW_PLAYING
+                            },
                             onOpenFolderDetail = { folder ->
-                                selectedFolderId = folder.id
+                                if (folder.id > 0L) {
+                                    selectedFolderId = folder.id
+                                    selectedDeviceFolderName = null
+                                } else {
+                                    selectedFolderId = -1L
+                                    selectedDeviceFolderName = folder.name
+                                }
                                 currentScreen = Screen.FOLDER_DETAIL
                             },
                             onCreateFolder = { name -> viewModel.createUserFolder(name) },
@@ -165,7 +212,10 @@ fun MainApp(
                         currentTrack = playbackState.currentTrack,
                         isPlaying = playbackState.isPlaying,
                         playbackState = playbackState,
-                        onOpenNowPlaying = { currentScreen = Screen.NOW_PLAYING },
+                        onOpenNowPlaying = {
+                            previousScreenBeforeNowPlaying = Screen.FOLDER_DETAIL
+                            currentScreen = Screen.NOW_PLAYING
+                        },
                         onPlayPause = { viewModel.playerManager.togglePlayPause() },
                         onNext = { viewModel.playerManager.next() },
                         onCloseMiniPlayer = { viewModel.playerManager.dismissPlayer() },
@@ -173,15 +223,18 @@ fun MainApp(
                         onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
                         onPlayFolder = { tracks, timerMinutes, shuffle ->
                             viewModel.playFolder(
-                                folderKey = "user_${activeUserFolder.id}",
+                                folderKey = if (activeUserFolder.id > 0) "user_${activeUserFolder.id}" else "device_${activeUserFolder.name}",
                                 tracks = tracks,
                                 timerMinutes = timerMinutes,
                                 shuffle = shuffle
                             )
                         },
+                        onCancelTimer = {
+                            viewModel.cancelFolderTimer()
+                        },
                         onResumeFolder = { tracks ->
                             viewModel.resumeFolder(
-                                folderKey = "user_${activeUserFolder.id}",
+                                folderKey = if (activeUserFolder.id > 0) "user_${activeUserFolder.id}" else "device_${activeUserFolder.name}",
                                 tracks = tracks
                             )
                         },
@@ -192,16 +245,24 @@ fun MainApp(
                             )
                         },
                         onReorder = { reordered ->
-                            viewModel.reorderFolderTracks(activeUserFolder.id, reordered)
+                            if (activeUserFolder.id > 0) {
+                                viewModel.reorderFolderTracks(activeUserFolder.id, reordered)
+                            }
                         },
                         onAddTracks = { tracks ->
-                            viewModel.addTracksToFolder(activeUserFolder.id, tracks)
+                            if (activeUserFolder.id > 0) {
+                                viewModel.addTracksToFolder(activeUserFolder.id, tracks)
+                            }
                         },
                         onRemoveTrack = { trackUri ->
-                            viewModel.removeTrackFromFolder(activeUserFolder.id, trackUri)
+                            if (activeUserFolder.id > 0) {
+                                viewModel.removeTrackFromFolder(activeUserFolder.id, trackUri)
+                            }
                         },
                         onRemoveMultipleTracks = { uris ->
-                            viewModel.removeMultipleTracksFromFolder(activeUserFolder.id, uris)
+                            if (activeUserFolder.id > 0) {
+                                viewModel.removeMultipleTracksFromFolder(activeUserFolder.id, uris)
+                            }
                         },
                         onDeleteTracks = { tracks ->
                             viewModel.deleteMultipleTracks(tracks, onDeleteConsentRequired)
@@ -257,13 +318,13 @@ fun MainApp(
 
                 Screen.NOW_PLAYING -> {
                     BackHandler {
-                        currentScreen = Screen.HOME
+                        currentScreen = previousScreenBeforeNowPlaying
                     }
                     NowPlayingScreen(
                         playbackState = playbackState,
                         playerManager = viewModel.playerManager,
                         onBack = {
-                            currentScreen = Screen.HOME
+                            currentScreen = previousScreenBeforeNowPlaying
                         }
                     )
                 }

@@ -258,12 +258,48 @@ class AudioPlayerManager(
                             saveCurrentTrackPosition()
                         }
 
-                        // Check folder timer
+                        // Check folder timer & smooth sleep fade-out on the final song
                         val currentState = _state.value
-                        if (currentState.isFolderTimerActive && !currentState.folderTimerExpired) {
-                            val elapsed = System.currentTimeMillis() - currentState.folderTimerStartTime
-                            if (elapsed >= currentState.folderTimerDurationMs) {
-                                _state.update { it.copy(folderTimerExpired = true) }
+                        if (currentState.isFolderTimerActive) {
+                            val elapsed = (System.currentTimeMillis() - currentState.folderTimerStartTime).coerceAtLeast(0L)
+                            val remainingTimerMs = (currentState.folderTimerDurationMs - elapsed).coerceAtLeast(0L)
+                            val isExpired = remainingTimerMs <= 0L || currentState.folderTimerExpired
+
+                            // How much time is left in the current song?
+                            val trackDur = if (dur > 0L) dur else currentState.durationMs
+                            val trackRemainingMs = if (trackDur > pos) (trackDur - pos) else 0L
+
+                            // When this current song finishes, how much timer will be left?
+                            // If <= 90,000ms (1m 30s) will be left when this song ends, this song is the FINAL song!
+                            val timerRemainingAtSongEnd = remainingTimerMs - trackRemainingMs
+                            val isThisFinalSong = isExpired || (trackDur > 0L && timerRemainingAtSongEnd <= 90_000L)
+                            val fadeWindowMs = 20_000L
+
+                            if (isThisFinalSong && trackDur > fadeWindowMs && trackRemainingMs in 1L..fadeWindowMs) {
+                                // Smoothly ramp volume down over the final 20 seconds of the final song
+                                val fadeRatio = (trackRemainingMs.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.04f, 1.0f)
+                                val smoothVol = (fadeRatio * fadeRatio).coerceIn(0.04f, 1.0f)
+                                if (!currentState.isMagicRemixActive) {
+                                    player.volume = smoothVol
+                                }
+                                _state.update {
+                                    it.copy(
+                                        folderTimerRemainingMs = remainingTimerMs,
+                                        folderTimerExpired = isExpired,
+                                        isFolderTimerFadingOut = true
+                                    )
+                                }
+                            } else {
+                                if (!currentState.isMagicRemixActive && player.volume < 1.0f) {
+                                    player.volume = 1.0f
+                                }
+                                _state.update {
+                                    it.copy(
+                                        folderTimerRemainingMs = remainingTimerMs,
+                                        folderTimerExpired = isExpired,
+                                        isFolderTimerFadingOut = false
+                                    )
+                                }
                             }
                         }
 
@@ -913,20 +949,48 @@ class AudioPlayerManager(
         val currentState = _state.value
         val player = exoPlayer ?: return
 
-        // 1. Check folder timer expiration
+        // 1. Check folder timer when a song finishes naturally
         if (currentState.isFolderTimerActive) {
-            val elapsed = System.currentTimeMillis() - currentState.folderTimerStartTime
-            if (elapsed >= currentState.folderTimerDurationMs || currentState.folderTimerExpired) {
-                // Folder timer reached -> Current audio finished naturally -> STOP!
-                player.stop()
+            val elapsed = (System.currentTimeMillis() - currentState.folderTimerStartTime).coerceAtLeast(0L)
+            val remainingTimerMs = (currentState.folderTimerDurationMs - elapsed).coerceAtLeast(0L)
+
+            // If timer is already over OR 1 min 30 sec (90,000ms) or less is left:
+            // Do NOT start a new song — stop right here after this song finished!
+            if (remainingTimerMs <= 90_000L || currentState.folderTimerExpired) {
+                player.pause()
+                player.seekTo(0)
+                player.volume = 1.0f
                 _state.update {
                     it.copy(
                         isPlaying = false,
                         isFolderTimerActive = false,
+                        isFolderTimerFadingOut = false,
+                        folderTimerRemainingMs = 0L,
                         folderTimerExpired = false
                     )
                 }
                 updateMediaMetadata()
+                return
+            }
+
+            // More than 1 min 30 sec remains on the timer:
+            // Play the next song in the folder, or loop back to the first song if the folder reached the end!
+            player.volume = 1.0f
+            val queue = currentState.queue
+            if (queue.isNotEmpty()) {
+                val nextIndex = currentState.queueIndex + 1
+                if (nextIndex < queue.size) {
+                    playTrack(queue[nextIndex], queue, 0L, folderKey = activeFolderKey)
+                } else {
+                    // Loop folder from the first song (even if the folder has only 1 or 2 songs!)
+                    val firstTrack = queue.first()
+                    if (queue.size == 1) {
+                        player.seekTo(0)
+                        player.play()
+                    } else {
+                        playTrack(firstTrack, queue, 0L, folderKey = activeFolderKey)
+                    }
+                }
                 return
             }
         }
@@ -1028,11 +1092,14 @@ class AudioPlayerManager(
 
     fun startFolderTimer(durationMinutes: Int) {
         val durationMs = durationMinutes * 60 * 1000L
+        exoPlayer?.volume = 1.0f
         _state.update {
             it.copy(
                 folderTimerDurationMs = durationMs,
+                folderTimerRemainingMs = durationMs,
                 folderTimerStartTime = System.currentTimeMillis(),
                 isFolderTimerActive = true,
+                isFolderTimerFadingOut = false,
                 folderTimerExpired = false
             )
         }
@@ -1040,9 +1107,12 @@ class AudioPlayerManager(
     }
 
     fun cancelFolderTimer() {
+        exoPlayer?.volume = 1.0f
         _state.update {
             it.copy(
                 isFolderTimerActive = false,
+                isFolderTimerFadingOut = false,
+                folderTimerRemainingMs = 0L,
                 folderTimerExpired = false
             )
         }

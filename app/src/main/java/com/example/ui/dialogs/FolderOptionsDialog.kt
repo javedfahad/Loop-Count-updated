@@ -333,7 +333,10 @@ fun FolderOptionsDialog(
 @Composable
 fun FolderTimerDialog(
     folderName: String,
+    isTimerActive: Boolean = false,
+    remainingTimeText: String = "",
     onDismiss: () -> Unit,
+    onCancelTimer: (() -> Unit)? = null,
     onConfirm: (Int) -> Unit // minutes
 ) {
     var selectedOption by remember { mutableStateOf(30) } // default 30 min
@@ -362,10 +365,41 @@ fun FolderTimerDialog(
         ) {
             Text("Play Folder for...", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                text = "Audio will finish naturally after the timer expires, then stop.",
+                text = "Folder loops continuously while time remains. Current song always finishes completely with a gentle fade-out (no new song starts if 1m 30s or less is left).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (isTimerActive && onCancelTimer != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    onClick = onCancelTimer,
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("folder_timer_cancel_active")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (remainingTimeText.isNotBlank()) "Timer Active ($remainingTimeText left)" else "Timer Active",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = "Cancel Timer",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

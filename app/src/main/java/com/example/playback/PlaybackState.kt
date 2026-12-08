@@ -18,10 +18,12 @@ data class PlaybackState(
     val remainingCount: Int = 0,   // Number of complete repetitions remaining
     val stopAfterFinish: Boolean = false, // Stop after current track or repeat sequence finishes
 
-    // Folder Play For Timer
+    // Folder Play For Timer + Gentle Sleep Fade-Out
     val folderTimerDurationMs: Long = 0L,
     val folderTimerStartTime: Long = 0L,
+    val folderTimerRemainingMs: Long = 0L,
     val isFolderTimerActive: Boolean = false,
+    val isFolderTimerFadingOut: Boolean = false,
     val folderTimerExpired: Boolean = false,
 
     // Magic Remix Mode
@@ -47,6 +49,22 @@ data class PlaybackState(
             repeatCountTotal == Int.MAX_VALUE -> "Infinite (∞)"
             repeatCountTotal == 1 -> "1 Time"
             else -> "$repeatCountTotal Times"
+        }
+
+    val folderTimerFormattedRemaining: String
+        get() {
+            if (!isFolderTimerActive) return "0:00"
+            if (folderTimerRemainingMs <= 0L || folderTimerExpired) return "Final song"
+            val totalSec = ((folderTimerRemainingMs + 999L) / 1000L).coerceAtLeast(0L)
+            val mins = totalSec / 60L
+            val secs = totalSec % 60L
+            return if (mins >= 60L) {
+                val hrs = mins / 60L
+                val remMins = mins % 60L
+                String.format("%dh %02dm", hrs, remMins)
+            } else {
+                String.format("%d:%02d", mins, secs)
+            }
         }
 
     val magicSliceRemainingSeconds: Int

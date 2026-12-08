@@ -298,8 +298,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val formattedName = name.toProperTitleCase()
         if (formattedName.isBlank()) return
         viewModelScope.launch {
-            repository.createUserFolder(formattedName)
-            _uiState.update { it.copy(message = "Created folder \"$formattedName\"") }
+            val id = repository.createUserFolder(formattedName)
+            _uiState.update { state ->
+                val newFolder = UserFolder(id = id, name = formattedName, tracks = emptyList())
+                val updated = if (state.userFolders.any { it.id == id }) state.userFolders else state.userFolders + newFolder
+                state.copy(userFolders = updated, message = "Created folder \"$formattedName\"")
+            }
         }
     }
 
@@ -315,7 +319,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (tracks.isNotEmpty()) {
                 repository.addTracksToUserFolder(folderId, tracks)
             }
-            _uiState.update { it.copy(message = "Created folder \"$formattedName\" with ${tracks.size} tracks") }
+            _uiState.update { state ->
+                val newFolder = UserFolder(id = folderId, name = formattedName, tracks = tracks)
+                val updated = if (state.userFolders.any { it.id == folderId }) {
+                    state.userFolders.map { if (it.id == folderId) it.copy(tracks = tracks) else it }
+                } else {
+                    state.userFolders + newFolder
+                }
+                state.copy(
+                    userFolders = updated,
+                    message = "Created folder \"$formattedName\" with ${tracks.size} tracks"
+                )
+            }
         }
     }
 
@@ -325,54 +340,134 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val folderId = repository.createUserFolder(formattedName)
             repository.addTracksToUserFolder(folderId, listOf(track))
-            _uiState.update { it.copy(message = "Created folder \"$formattedName\" and added track") }
+            _uiState.update { state ->
+                val newFolder = UserFolder(id = folderId, name = formattedName, tracks = listOf(track))
+                val updated = if (state.userFolders.any { it.id == folderId }) {
+                    state.userFolders.map { if (it.id == folderId) it.copy(tracks = listOf(track)) else it }
+                } else {
+                    state.userFolders + newFolder
+                }
+                state.copy(
+                    userFolders = updated,
+                    message = "Created folder \"$formattedName\" and added track"
+                )
+            }
         }
     }
 
     fun addTrackToFolder(folderId: Long, track: AudioTrack) {
+        _uiState.update { state ->
+            val updatedFolders = state.userFolders.map { folder ->
+                if (folder.id == folderId) {
+                    val existingUris = folder.tracks.map { it.uri.toString() }.toSet()
+                    val updatedTracks = if (existingUris.contains(track.uri.toString())) {
+                        folder.tracks
+                    } else {
+                        folder.tracks + track
+                    }
+                    folder.copy(tracks = updatedTracks)
+                } else {
+                    folder
+                }
+            }
+            state.copy(userFolders = updatedFolders, message = "Added track to folder")
+        }
         viewModelScope.launch {
             repository.addTracksToUserFolder(folderId, listOf(track))
-            _uiState.update { it.copy(message = "Added track to folder") }
         }
     }
 
     fun renameUserFolder(folderId: Long, newName: String) {
         val formattedName = newName.toProperTitleCase()
         if (formattedName.isBlank()) return
+        _uiState.update { state ->
+            val updatedFolders = state.userFolders.map {
+                if (it.id == folderId) it.copy(name = formattedName) else it
+            }
+            state.copy(userFolders = updatedFolders, message = "Folder renamed to \"$formattedName\"")
+        }
         viewModelScope.launch {
             repository.renameUserFolder(folderId, formattedName)
-            _uiState.update { it.copy(message = "Folder renamed to \"$formattedName\"") }
         }
     }
 
     fun deleteUserFolder(folderId: Long) {
+        _uiState.update { state ->
+            state.copy(
+                userFolders = state.userFolders.filter { it.id != folderId },
+                message = "Folder deleted"
+            )
+        }
         viewModelScope.launch {
             repository.deleteUserFolder(folderId)
-            _uiState.update { it.copy(message = "Folder deleted") }
         }
     }
 
     fun addTracksToFolder(folderId: Long, tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        _uiState.update { state ->
+            val updatedFolders = state.userFolders.map { folder ->
+                if (folder.id == folderId) {
+                    val existingUris = folder.tracks.map { it.uri.toString() }.toSet()
+                    val newTracks = tracks.filter { !existingUris.contains(it.uri.toString()) }
+                    folder.copy(tracks = folder.tracks + newTracks)
+                } else {
+                    folder
+                }
+            }
+            state.copy(
+                userFolders = updatedFolders,
+                message = "Added ${tracks.size} tracks to folder"
+            )
+        }
         viewModelScope.launch {
             repository.addTracksToUserFolder(folderId, tracks)
-            _uiState.update { it.copy(message = "Added ${tracks.size} tracks to folder") }
         }
     }
 
     fun removeTrackFromFolder(folderId: Long, trackUri: String) {
+        _uiState.update { state ->
+            val updatedFolders = state.userFolders.map { folder ->
+                if (folder.id == folderId) {
+                    folder.copy(tracks = folder.tracks.filter { it.uri.toString() != trackUri })
+                } else {
+                    folder
+                }
+            }
+            state.copy(userFolders = updatedFolders)
+        }
         viewModelScope.launch {
             repository.removeTrackFromUserFolder(folderId, trackUri)
         }
     }
 
     fun removeMultipleTracksFromFolder(folderId: Long, trackUris: List<String>) {
+        val uriSet = trackUris.toSet()
+        _uiState.update { state ->
+            val updatedFolders = state.userFolders.map { folder ->
+                if (folder.id == folderId) {
+                    folder.copy(tracks = folder.tracks.filter { !uriSet.contains(it.uri.toString()) })
+                } else {
+                    folder
+                }
+            }
+            state.copy(
+                userFolders = updatedFolders,
+                message = "Removed ${trackUris.size} tracks from folder"
+            )
+        }
         viewModelScope.launch {
             repository.removeMultipleTracksFromUserFolder(folderId, trackUris)
-            _uiState.update { it.copy(message = "Removed ${trackUris.size} tracks from folder") }
         }
     }
 
     fun reorderFolderTracks(folderId: Long, reorderedList: List<AudioTrack>) {
+        _uiState.update { state ->
+            val updatedFolders = state.userFolders.map { folder ->
+                if (folder.id == folderId) folder.copy(tracks = reorderedList) else folder
+            }
+            state.copy(userFolders = updatedFolders)
+        }
         viewModelScope.launch {
             repository.updateFolderTrackOrder(folderId, reorderedList)
         }
@@ -392,6 +487,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(message = "Playing folder in random shuffle mode") }
         }
         playerManager.playTrack(playQueue.first(), playQueue, 0L, folderKey = folderKey)
+    }
+
+    fun cancelFolderTimer() {
+        playerManager.cancelFolderTimer()
+        _uiState.update { it.copy(message = "Timer cancelled") }
     }
 
     fun resumeFolder(folderKey: String, tracks: List<AudioTrack>, timerMinutes: Int = 0, shuffle: Boolean = false) {

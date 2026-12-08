@@ -1,15 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -46,8 +45,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.AudioTrack
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.animatedGlassShimmer
+import com.example.ui.theme.bouncyGlassTouch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -64,41 +65,30 @@ fun TrackItemCard(
     onSelectionToggle: ((Boolean) -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
 
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "track_card_scale"
+    val targetCardBg = GlassStyle.cardBackground(
+        isSelected = isSelected,
+        isHighlighted = isCurrentTrack
     )
-
     val animatedCardBg by animateColorAsState(
-        targetValue = when {
-            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-            isCurrentTrack -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
-            else -> MaterialTheme.colorScheme.surface
-        },
+        targetValue = targetCardBg,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "track_card_bg"
     )
 
-    val animatedBorderColor by animateColorAsState(
-        targetValue = when {
-            isSelected -> MaterialTheme.colorScheme.primary
-            isCurrentTrack -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.08f)
-        },
-        label = "track_card_border"
+    val borderStroke = GlassStyle.luminousBorder(
+        width = if (isSelected || isCurrentTrack) 1.5.dp else 1.dp,
+        isSelected = isSelected,
+        isHighlighted = isCurrentTrack
     )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(18.dp))
+            .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 22.dp)
+            .animatedGlassShimmer(enabled = isCurrentTrack && isPlaying, cornerRadius = 22.dp)
+            .clip(RoundedCornerShape(22.dp))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -109,23 +99,35 @@ fun TrackItemCard(
                 }
             )
             .testTag("track_item_${track.id}"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
         color = animatedCardBg,
-        border = androidx.compose.foundation.BorderStroke(if (isSelected) 1.5.dp else 1.dp, animatedBorderColor),
-        tonalElevation = if (isSelected || isCurrentTrack) 3.dp else 0.dp
+        border = borderStroke,
+        tonalElevation = if (isSelected || isCurrentTrack) 4.dp else 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            if (isCurrentTrack || isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            } else {
+                                Color.White.copy(alpha = 0.04f)
+                            },
+                            Color.Transparent
+                        )
+                    )
+                )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Modern circular selection indicator with smooth bouncy animation
             if (isSelectionMode) {
                 val checkScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1f else 0.82f,
+                    targetValue = if (isSelected) 1f else 0.84f,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        dampingRatio = Spring.DampingRatioLowBouncy,
                         stiffness = Spring.StiffnessMedium
                     ),
                     label = "check_scale"
@@ -141,11 +143,11 @@ fun TrackItemCard(
                         }
                         .clip(CircleShape)
                         .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
+                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
                         )
                         .border(
                             width = if (isSelected) 0.dp else 2.dp,
-                            color = if (isSelected) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+                            color = if (isSelected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
                             shape = CircleShape
                         )
                         .testTag("track_selection_indicator_${track.id}")
@@ -162,23 +164,28 @@ fun TrackItemCard(
                 Spacer(modifier = Modifier.width(12.dp))
             }
 
-            // Artwork thumbnail with active indicator
+            // Artwork thumbnail with active frosted glass overlay
             Box(contentAlignment = Alignment.Center) {
                 TrackArtwork(
                     track = track,
                     isPlaying = isCurrentTrack && isPlaying,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     iconSize = 22.dp,
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
                 )
                 if (isCurrentTrack && isPlaying) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(16.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -205,7 +212,7 @@ fun TrackItemCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -231,7 +238,9 @@ fun TrackItemCard(
                     onClick = onOptionsClick,
                     modifier = Modifier
                         .size(38.dp)
+                        .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 19.dp)
                         .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                         .testTag("track_options_${track.id}")
                 ) {
                     Icon(

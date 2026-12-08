@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.bouncyGlassTouch
 
 /**
  * A clean, spacious, high-contrast bottom action dock for multi-selection mode.
@@ -111,12 +113,9 @@ fun FancySelectionBottomBar(
                     )
                     .testTag("fancy_selection_dock"),
                 shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                color = GlassStyle.floatingBarBackground(),
                 tonalElevation = 8.dp,
-                border = BorderStroke(
-                    width = 1.5.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                )
+                border = GlassStyle.luminousBorder(width = 1.5.dp, isHighlighted = true)
             ) {
                 Column(
                     modifier = Modifier
@@ -143,7 +142,9 @@ fun FancySelectionBottomBar(
                                 onClick = onDismiss,
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.testTag("selection_dock_done_button")
+                                modifier = Modifier
+                                    .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
+                                    .testTag("selection_dock_done_button")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -256,6 +257,7 @@ private fun FancyDockButton(
     Surface(
         modifier = modifier
             .height(58.dp)
+            .bouncyGlassTouch(scaleDown = if (enabled) 0.86f else 1f, cornerRadius = 16.dp, enableGlassFlash = enabled)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
