@@ -375,13 +375,20 @@ class AudioPlayerManager(
         queue: List<AudioTrack> = listOf(track),
         startPositionMs: Long = 0L,
         folderKey: String? = null,
-        isInternalMagicCall: Boolean = false
+        isInternalMagicCall: Boolean = false,
+        preserveCustomRange: Boolean = false
     ) {
         if (folderKey != null) {
             activeFolderKey = folderKey
         }
         if (!isInternalMagicCall) {
-            _state.update { it.copy(isMagicRemixActive = false, isDualListenStream = false) }
+            _state.update {
+                it.copy(
+                    isMagicRemixActive = false,
+                    isDualListenStream = false,
+                    customRangeSummary = if (preserveCustomRange) it.customRangeSummary else null
+                )
+            }
             exoPlayer?.volume = 1.0f
         }
         val player = exoPlayer ?: return
@@ -412,6 +419,43 @@ class AudioPlayerManager(
         } catch (e: Exception) {
             android.util.Log.e("AudioPlayerManager", "Failed to start playback for track ${track.title}: ${e.message}", e)
         }
+    }
+
+    /**
+     * Plays a custom user-selected range of songs (supporting circular wrap-around like #8 -> #6
+     * and custom skipped songs) in exact sequence and stops automatically after the final song.
+     */
+    fun playCustomRange(
+        orderedQueue: List<AudioTrack>,
+        summaryLabel: String,
+        folderKey: String? = null
+    ) {
+        if (orderedQueue.isEmpty()) return
+        if (folderKey != null) {
+            activeFolderKey = folderKey
+        }
+        exoPlayer?.volume = 1.0f
+        _state.update {
+            it.copy(
+                isShuffle = false,
+                repeatCountTotal = 0,
+                remainingCount = 0,
+                stopAfterFinish = false,
+                isFolderTimerActive = false,
+                isFolderTimerFadingOut = false,
+                folderTimerExpired = false,
+                isMagicRemixActive = false,
+                isDualListenStream = false,
+                customRangeSummary = summaryLabel
+            )
+        }
+        playTrack(
+            track = orderedQueue.first(),
+            queue = orderedQueue,
+            startPositionMs = 0L,
+            folderKey = folderKey,
+            preserveCustomRange = true
+        )
     }
 
     /**
@@ -759,7 +803,7 @@ class AudioPlayerManager(
             }
             val nextTrack = queue.getOrNull(nextIndex)
             if (nextTrack != null && (queue.size > 1 || nextTrack.uri != currentState.currentTrack?.uri)) {
-                playTrack(nextTrack, queue, 0L)
+                playTrack(nextTrack, queue, 0L, preserveCustomRange = true)
                 return
             }
         }
@@ -805,7 +849,7 @@ class AudioPlayerManager(
             }
             val prevTrack = queue.getOrNull(prevIndex)
             if (prevTrack != null && (queue.size > 1 || prevTrack.uri != currentState.currentTrack?.uri)) {
-                playTrack(prevTrack, queue, 0L)
+                playTrack(prevTrack, queue, 0L, preserveCustomRange = true)
                 return
             }
         }
@@ -1045,7 +1089,7 @@ class AudioPlayerManager(
                         val nextIndex = currentState.queueIndex + 1
                         if (nextIndex < queue.size) {
                             val nextTrack = queue[nextIndex]
-                            playTrack(nextTrack, queue, 0L)
+                            playTrack(nextTrack, queue, 0L, preserveCustomRange = true)
                             return
                         }
                     }
@@ -1077,12 +1121,12 @@ class AudioPlayerManager(
             val nextIndex = currentState.queueIndex + 1
             if (nextIndex < queue.size) {
                 val nextTrack = queue[nextIndex]
-                playTrack(nextTrack, queue, 0L)
+                playTrack(nextTrack, queue, 0L, folderKey = activeFolderKey, preserveCustomRange = true)
             } else {
-                // End of queue
+                // End of queue (or end of Custom Range) -> stop cleanly!
                 player.pause()
                 player.seekTo(0)
-                _state.update { it.copy(isPlaying = false) }
+                _state.update { it.copy(isPlaying = false, customRangeSummary = null) }
                 updateMediaMetadata()
             }
         }
@@ -1124,6 +1168,7 @@ class AudioPlayerManager(
         val loopSubtitle = when {
             currentState.isDualListenStream -> "📻 Dual Listen • Live from Host"
             currentState.isMagicRemixActive -> "✨ Magic Remix • ${currentState.magicFolderName ?: "Folder"}"
+            currentState.customRangeSummary != null -> "🎯 Range Play • ${currentState.customRangeSummary}"
             currentState.isInfiniteRepeat -> "Infinite Loop (∞)"
             currentState.isRepeatActive -> "Remaining: ${currentState.remainingCount}"
             currentState.stopAfterFinish -> "Stop after this track"

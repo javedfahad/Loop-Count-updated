@@ -1659,7 +1659,7 @@
                 <div class="telemetry-item">
                     <span class="status-dot-green"></span>
                     <span>STATUS:</span>
-                    <span class="telemetry-val" style="color: #00F0FF;">LATEST UPDATE ACTIVE • 11/11/26</span>
+                    <span class="telemetry-val" style="color: #00F0FF;">NEW APK UPDATED • <span class="apk-update-date">08/12/26</span></span>
                 </div>
                 <div class="telemetry-item">
                     <span>AUDIO JITTER:</span>
@@ -1822,10 +1822,10 @@
                 <div class="release-left">
                     <div class="release-chip">
                         <span class="status-dot-green"></span>
-                        <span>LATEST RELEASE — 11/11/26</span>
+                        <span>NEW APK UPDATED — <span class="apk-update-date">08/12/26</span></span>
                     </div>
-                    <div class="release-title">11/11/26 — Latest Tuny Music Release v1.2</div>
-                    <div class="release-subtitle">Universal Android APK • Fresh Build (11/11/26): Streamlined UI with intuitive long-press selection, refreshed Select All double-check controls, exact loop counter, hardware ringtone trimmer, and high-speed Wi-Fi transfer • 100% Offline, Zero Ads • EERT LABS</div>
+                    <div class="release-title"><span class="apk-update-date">08/12/26</span> — New APK Updated • Tuny Music Release v1.2</div>
+                    <div class="release-subtitle">Universal Android APK • Fresh Build (<span class="apk-update-date">08/12/26</span>): New Folder Range Play &amp; Skip (choose Start song, End song with circular wrap-around, and skip any songs in between), Smart Folder Sleep Timer with 20s gentle volume fade-out, Frosted Glass UI with 12 accent colors, exact loop counter, and hardware ringtone trimmer • 100% Offline, Zero Ads • EERT LABS</div>
                 </div>
                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
                     <a href="tunymusic.apk" download="tunymusic.apk" class="release-download-link">
@@ -1835,7 +1835,7 @@
                         Direct APK (tunymusic.apk)
                     </a>
                     <span style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--neon-cyan); letter-spacing: 0.03em;">
-                        ⚡ Verified Working Hotfix (23.3 MB) • Tested &amp; Ready
+                        ⚡ New APK Updated (<span class="apk-update-date">08/12/26</span> • 25.4 MB) • Tested &amp; Ready
                     </span>
                 </div>
             </div>
@@ -2215,7 +2215,7 @@
                 <div class="footer-col">
                     <h5>Engineering</h5>
                     <ul class="footer-links">
-                        <li><a href="tunymusic.apk" download="tunymusic.apk">Download tunymusic.apk (11/11/26)</a></li>
+                        <li><a href="tunymusic.apk" download="tunymusic.apk">Download tunymusic.apk (Updated <span class="apk-update-date">08/12/26</span>)</a></li>
                         <li><a href="#privacy">Privacy Protocol</a></li>
                         <li><a href="#contact">Contact Lab</a></li>
                         <li><a href="privacy-policy.html">Full Legal Disclosure</a></li>
@@ -2764,9 +2764,9 @@
                 toast.innerHTML = 
                     '<div style="font-size: 1.6rem; line-height: 1;">⚡</div>' +
                     '<div>' +
-                        '<div style="font-weight: 800; font-size: 0.95rem; color: #FFFFFF; letter-spacing: 0.02em;">DOWNLOADING TUNYMUSIC.APK (29 MB)...</div>' +
+                        '<div style="font-weight: 800; font-size: 0.95rem; color: #FFFFFF; letter-spacing: 0.02em;">DOWNLOADING TUNYMUSIC.APK (25.4 MB)...</div>' +
                         '<div style="font-size: 0.82rem; color: var(--neon-cyan); margin-top: 3px; font-family: var(--font-mono);">' +
-                            'Verified Android Package • Clean, 100% Offline &amp; Ad-Free' +
+                            'New APK Updated • Clean, 100% Offline &amp; Ad-Free' +
                         '</div>' +
                     '</div>';
 
@@ -2783,6 +2783,16 @@
                     }, 500);
                 }, 4500);
             }
+
+            // Keep displayed update date synced with today's local date
+            var now = new Date();
+            var dd = String(now.getDate()).padStart(2, '0');
+            var mm = String(now.getMonth() + 1).padStart(2, '0');
+            var yy = String(now.getFullYear()).slice(-2);
+            var todayFormatted = dd + '/' + mm + '/' + yy;
+            document.querySelectorAll('.apk-update-date').forEach(function(el) {
+                el.textContent = todayFormatted;
+            });
 
             // Handle real download click
             function handleDownloadClick(evt) {

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
@@ -99,6 +100,7 @@ import androidx.compose.ui.graphics.Color
 import com.example.ui.components.FancySelectionBottomBar
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TrackArtwork
+import com.example.ui.dialogs.CustomRangeDialog
 import com.example.ui.dialogs.FolderTimerDialog
 import com.example.ui.dialogs.TrackOptionsDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
@@ -125,6 +127,7 @@ fun FolderDetailScreen(
     onCancelTimer: (() -> Unit)? = null,
     onResumeFolder: ((List<AudioTrack>) -> Unit)? = null,
     onMagicRemix: ((List<AudioTrack>) -> Unit)? = null,
+    onPlayCustomRange: ((List<AudioTrack>, String) -> Unit)? = null,
     onReorder: (List<AudioTrack>) -> Unit,
     onAddTracks: (List<AudioTrack>) -> Unit,
     onRemoveTrack: (String) -> Unit,
@@ -139,6 +142,7 @@ fun FolderDetailScreen(
     val haptic = LocalHapticFeedback.current
     var showAddTracksDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
+    var showCustomRangeDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
@@ -177,6 +181,18 @@ fun FolderDetailScreen(
             onConfirm = { minutes ->
                 showTimerDialog = false
                 onPlayFolder(localTracks, minutes, isShuffleSelected)
+            }
+        )
+    }
+
+    if (showCustomRangeDialog) {
+        CustomRangeDialog(
+            folderName = folder.name,
+            tracks = localTracks,
+            onDismiss = { showCustomRangeDialog = false },
+            onStartRangePlay = { orderedQueue, summaryLabel ->
+                showCustomRangeDialog = false
+                onPlayCustomRange?.invoke(orderedQueue, summaryLabel)
             }
         )
     }
@@ -601,6 +617,16 @@ fun FolderDetailScreen(
                             onDismissRequest = { showMenu = false }
                         ) {
                             DropdownMenuItem(
+                                text = { Text("Range Play & Skip") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.PlaylistPlay, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showCustomRangeDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("Magic Remix")
@@ -952,115 +978,115 @@ fun FolderDetailScreen(
                         }
                     }
 
-                    // Magic Remix (Beta) Banner / Quick Action
+                    // Range Play & Skip + Magic Remix (Beta) Quick Actions
                     if (localTracks.isNotEmpty()) {
                         val isRemixActiveForThisFolder = playbackState?.isMagicRemixActive == true &&
                                 (playbackState.magicFolderName == folder.name || playbackState.magicFolderName == null)
+                        val activeRangeSummary = playbackState?.customRangeSummary
 
-                        if (isRemixActiveForThisFolder) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                                    .testTag("folder_detail_magic_remix_active_banner"),
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Default.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "✨ Remix • Cut #${playbackState?.magicTransitionCount ?: 1}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = MaterialTheme.colorScheme.primary
-                                            ) {
-                                                Text(
-                                                    "Beta",
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = "Next drop in ${playbackState?.magicSliceRemainingSeconds ?: 0}s",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { onNext?.invoke() },
-                                        shape = RoundedCornerShape(999.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                        modifier = Modifier.height(34.dp)
-                                    ) {
-                                        Text("Next Cut", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // 1. Range Play & Skip Button
                             FilledTonalButton(
-                                onClick = { onMagicRemix?.invoke(localTracks) },
+                                onClick = { showCustomRangeDialog = true },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .padding(bottom = 6.dp)
-                                    .testTag("folder_detail_magic_remix_button"),
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 999.dp)
+                                    .testTag("folder_detail_range_play_button"),
                                 shape = RoundedCornerShape(999.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
+                                    containerColor = if (activeRangeSummary != null)
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    else
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = if (activeRangeSummary != null) 0.55f else 0.28f)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.AutoAwesome,
+                                    imageVector = Icons.Default.PlaylistPlay,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    "✨ Magic Remix (Beta)",
+                                    text = if (activeRangeSummary != null) "Range: ${activeRangeSummary.substringBefore(" (")}" else "Range Play & Skip",
                                     fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
+                            }
+
+                            // 2. Magic Remix (Beta) Button
+                            if (isRemixActiveForThisFolder) {
+                                FilledTonalButton(
+                                    onClick = { onNext?.invoke() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 999.dp)
+                                        .testTag("folder_detail_magic_remix_active_banner"),
                                     shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                                 ) {
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        "In Dev",
-                                        fontSize = 10.sp,
+                                        "✨ Cut #${playbackState?.magicTransitionCount ?: 1} • Next",
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = { onMagicRemix?.invoke(localTracks) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 999.dp)
+                                        .testTag("folder_detail_magic_remix_button"),
+                                    shape = RoundedCornerShape(999.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        "✨ Magic Remix",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1198,17 +1224,37 @@ fun FolderDetailScreen(
                                             modifier = Modifier.padding(end = 4.dp)
                                         )
                                     } else {
-                                        // Artwork thumbnail
+                                        // Rank number badge (#1, #2, #3...) + Artwork thumbnail
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isCurrent)
+                                                MaterialTheme.colorScheme.primary
+                                            else
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                            modifier = Modifier.padding(end = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "#${index + 1}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isCurrent)
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                else
+                                                    MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+
                                         TrackArtwork(
                                             track = track,
                                             isPlaying = isCurrent && playbackState?.isPlaying == true,
                                             shape = RoundedCornerShape(10.dp),
                                             iconSize = 18.dp,
                                             modifier = Modifier
-                                                .size(42.dp)
+                                                .size(40.dp)
                                                 .clip(RoundedCornerShape(10.dp))
                                         )
-                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
                                     }
 
                                     // Track title & artist

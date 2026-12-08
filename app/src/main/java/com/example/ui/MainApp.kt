@@ -244,6 +244,13 @@ fun MainApp(
                                 tracks = tracks
                             )
                         },
+                        onPlayCustomRange = { orderedQueue, summaryLabel ->
+                            viewModel.playCustomRange(
+                                folderKey = if (activeUserFolder.id > 0) "user_${activeUserFolder.id}" else "device_${activeUserFolder.name}",
+                                orderedQueue = orderedQueue,
+                                summaryLabel = summaryLabel
+                            )
+                        },
                         onReorder = { reordered ->
                             if (activeUserFolder.id > 0) {
                                 viewModel.reorderFolderTracks(activeUserFolder.id, reordered)

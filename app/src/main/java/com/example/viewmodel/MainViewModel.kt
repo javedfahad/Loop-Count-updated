@@ -520,6 +520,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playerManager.playMagicRemix(folderName, tracks)
     }
 
+    fun playCustomRange(folderKey: String? = null, orderedQueue: List<AudioTrack>, summaryLabel: String) {
+        if (orderedQueue.isEmpty()) {
+            _uiState.update { it.copy(message = "No songs selected in range") }
+            return
+        }
+        _uiState.update { it.copy(message = "🎯 Range Play: $summaryLabel") }
+        playerManager.playCustomRange(orderedQueue, summaryLabel, folderKey)
+    }
+
     suspend fun getSavedTrackPosition(trackUri: String): Long {
         return repository.getSavedPosition(trackUri)
     }

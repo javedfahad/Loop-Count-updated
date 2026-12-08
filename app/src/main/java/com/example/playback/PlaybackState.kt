@@ -35,7 +35,10 @@ data class PlaybackState(
     val magicTransitionCount: Int = 0,
 
     // Dual Listen Live Stream Mode
-    val isDualListenStream: Boolean = false
+    val isDualListenStream: Boolean = false,
+
+    // Range Play & Skip Mode summary (e.g. "#8 → #6 (9 songs)")
+    val customRangeSummary: String? = null
 ) {
     val isRepeatActive: Boolean
         get() = repeatCountTotal > 0
