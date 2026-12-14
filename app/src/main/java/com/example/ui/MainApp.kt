@@ -251,6 +251,21 @@ fun MainApp(
                                 summaryLabel = summaryLabel
                             )
                         },
+                        onStartUniversalFolderLoop = { tracks, mode, loopCount, shuffle ->
+                            viewModel.startUniversalFolderLoop(
+                                folderKey = if (activeUserFolder.id > 0) "user_${activeUserFolder.id}" else "device_${activeUserFolder.name}",
+                                tracks = tracks,
+                                mode = mode,
+                                loopCount = loopCount,
+                                shuffle = shuffle
+                            )
+                        },
+                        onCancelUniversalFolderLoop = {
+                            viewModel.cancelUniversalFolderLoop()
+                        },
+                        onToggleActiveShuffle = {
+                            viewModel.playerManager.toggleShuffle()
+                        },
                         onReorder = { reordered ->
                             if (activeUserFolder.id > 0) {
                                 viewModel.reorderFolderTracks(activeUserFolder.id, reordered)

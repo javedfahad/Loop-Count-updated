@@ -108,6 +108,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -134,6 +135,7 @@ import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
+import com.example.util.AudioShareHelper
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
 
@@ -188,6 +190,7 @@ fun HomeScreen(
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -684,20 +687,33 @@ fun HomeScreen(
                             )
                         },
                         actions = {
-                            TextButton(
+                            FilledTonalButton(
                                 onClick = {
-                                    if (selectedTracks.size == filteredTracks.size) {
-                                        selectedTracks.clear()
-                                    } else {
-                                        selectedTracks.clear()
-                                        selectedTracks.addAll(filteredTracks)
-                                    }
+                                    AudioShareHelper.shareTracks(context, selectedTracks.toList())
                                 },
-                                modifier = Modifier.testTag("home_top_select_all_toggle")
+                                enabled = selectedTracks.isNotEmpty(),
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    disabledContainerColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                    disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.4f)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .padding(end = 10.dp)
+                                    .height(36.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 18.dp)
+                                    .testTag("home_top_share_selected_button")
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "Share selected songs",
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (selectedTracks.isNotEmpty() && selectedTracks.size == filteredTracks.size) "Deselect All" else "Select All",
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    text = "Share",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )

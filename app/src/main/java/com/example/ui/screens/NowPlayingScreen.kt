@@ -232,6 +232,17 @@ fun NowPlayingScreen(
                                 onStop = { playerManager.stopMagicRemix() },
                                 scale = scale
                             )
+                        } else if (playbackState.isFolderLoopActive) {
+                            Spacer(modifier = Modifier.height(8.dp * scale))
+                            UniversalFolderLoopBadge(
+                                label = playbackState.folderLoopShortLabel,
+                                isOneByOne = playbackState.folderLoopMode == com.example.playback.FolderLoopMode.ONE_BY_ONE,
+                                onStop = {
+                                    playerManager.cancelUniversalFolderLoop()
+                                    Toast.makeText(context, "Folder loop stopped", Toast.LENGTH_SHORT).show()
+                                },
+                                scale = scale
+                            )
                         }
                     }
 
@@ -243,16 +254,25 @@ fun NowPlayingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
+                        val isShuffleAllowed = playbackState.folderLoopMode != com.example.playback.FolderLoopMode.ONE_BY_ONE
                         RingtoneShufflePill(
-                            isShuffle = playbackState.isShuffle,
+                            isShuffle = playbackState.isShuffle && isShuffleAllowed,
+                            isShuffleAllowed = isShuffleAllowed,
                             onToggleShuffle = {
-                                playerManager.toggleShuffle()
-                                val isNowShuffle = !playbackState.isShuffle
-                                Toast.makeText(
-                                    context,
-                                    if (isNowShuffle) "Shuffle ON" else "Shuffle OFF",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                if (!isShuffleAllowed) {
+                                    Toast.makeText(
+                                        context,
+                                        "Shuffle is not available in One-by-One Loop",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else if (playerManager.toggleShuffle()) {
+                                    val isNowShuffle = !playbackState.isShuffle
+                                    Toast.makeText(
+                                        context,
+                                        if (isNowShuffle) "Shuffle ON" else "Shuffle OFF",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             onOpenRingtone = {
                                 if (track != null) {
@@ -357,6 +377,17 @@ fun NowPlayingScreen(
                                 onStop = { playerManager.stopMagicRemix() },
                                 scale = scale
                             )
+                        } else if (playbackState.isFolderLoopActive) {
+                            Spacer(modifier = Modifier.height(8.dp * scale))
+                            UniversalFolderLoopBadge(
+                                label = playbackState.folderLoopShortLabel,
+                                isOneByOne = playbackState.folderLoopMode == com.example.playback.FolderLoopMode.ONE_BY_ONE,
+                                onStop = {
+                                    playerManager.cancelUniversalFolderLoop()
+                                    Toast.makeText(context, "Folder loop stopped", Toast.LENGTH_SHORT).show()
+                                },
+                                scale = scale
+                            )
                         }
                     }
 
@@ -368,16 +399,25 @@ fun NowPlayingScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp * scale),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val isShuffleAllowed = playbackState.folderLoopMode != com.example.playback.FolderLoopMode.ONE_BY_ONE
                         RingtoneShufflePill(
-                            isShuffle = playbackState.isShuffle,
+                            isShuffle = playbackState.isShuffle && isShuffleAllowed,
+                            isShuffleAllowed = isShuffleAllowed,
                             onToggleShuffle = {
-                                playerManager.toggleShuffle()
-                                val isNowShuffle = !playbackState.isShuffle
-                                Toast.makeText(
-                                    context,
-                                    if (isNowShuffle) "Shuffle ON" else "Shuffle OFF",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                if (!isShuffleAllowed) {
+                                    Toast.makeText(
+                                        context,
+                                        "Shuffle is not available in One-by-One Loop",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else if (playerManager.toggleShuffle()) {
+                                    val isNowShuffle = !playbackState.isShuffle
+                                    Toast.makeText(
+                                        context,
+                                        if (isNowShuffle) "Shuffle ON" else "Shuffle OFF",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             onOpenRingtone = {
                                 if (track != null) {
@@ -698,6 +738,7 @@ private fun SongTitleArtistBlock(
 @Composable
 private fun RingtoneShufflePill(
     isShuffle: Boolean,
+    isShuffleAllowed: Boolean = true,
     onToggleShuffle: () -> Unit,
     onOpenRingtone: () -> Unit,
     scale: Float,
@@ -752,7 +793,7 @@ private fun RingtoneShufflePill(
                     .weight(1f)
                     .fillMaxHeight()
                     .background(
-                        if (isShuffle) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        if (isShuffle && isShuffleAllowed) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                         else Color.Transparent
                     )
                     .testTag("now_playing_shuffle_capsule")
@@ -760,17 +801,27 @@ private fun RingtoneShufflePill(
                 Icon(
                     imageVector = Icons.Default.Shuffle,
                     contentDescription = "Shuffle",
-                    tint = if (isShuffle) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = when {
+                        !isShuffleAllowed -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                        isShuffle -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.size((17.dp * scale).coerceIn(15.dp, 19.dp))
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    text = if (isShuffle) "Shuffle ON" else "Shuffle",
+                    text = when {
+                        !isShuffleAllowed -> "Shuffle Off"
+                        isShuffle -> "Shuffle ON"
+                        else -> "Shuffle"
+                    },
                     fontSize = ((13f * scale).coerceIn(11.5f, 14.5f)).sp,
-                    fontWeight = if (isShuffle) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isShuffle) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurface
+                    fontWeight = if (isShuffle && isShuffleAllowed) FontWeight.Bold else FontWeight.SemiBold,
+                    color = when {
+                        !isShuffleAllowed -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        isShuffle -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
             }
         }
@@ -1324,6 +1375,46 @@ private fun MagicRemixBadge(
                 fontSize = ((11f * scale).coerceIn(10f, 12f)).sp,
                 fontWeight = FontWeight.SemiBold,
                 color = SunsetPink
+            )
+        }
+    }
+}
+
+@Composable
+private fun UniversalFolderLoopBadge(
+    label: String,
+    isOneByOne: Boolean,
+    onStop: () -> Unit,
+    scale: Float,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = modifier
+            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 16.dp)
+            .clickable { onStop() }
+            .testTag("now_playing_folder_loop_badge")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp * scale, vertical = 5.dp * scale),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isOneByOne) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp * scale)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = "$label • Stop",
+                fontSize = ((11f * scale).coerceIn(10f, 12f)).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

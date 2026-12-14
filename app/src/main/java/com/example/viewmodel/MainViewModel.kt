@@ -529,6 +529,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playerManager.playCustomRange(orderedQueue, summaryLabel, folderKey)
     }
 
+    fun startUniversalFolderLoop(
+        folderKey: String? = null,
+        tracks: List<AudioTrack>,
+        mode: com.example.playback.FolderLoopMode,
+        loopCount: Int,
+        shuffle: Boolean
+    ) {
+        if (tracks.isEmpty()) {
+            _uiState.update { it.copy(message = "This folder has no audio tracks") }
+            return
+        }
+        val msg = when (mode) {
+            com.example.playback.FolderLoopMode.ONE_BY_ONE ->
+                "Loop One by One: Each song plays $loopCount ${if (loopCount == 1) "time" else "times"}"
+            com.example.playback.FolderLoopMode.LOOP_ALL -> {
+                val shuffleNote = if (shuffle) " (Shuffled)" else ""
+                "Loop All: Whole folder repeats $loopCount ${if (loopCount == 1) "time" else "times"}$shuffleNote"
+            }
+            com.example.playback.FolderLoopMode.NONE -> return
+        }
+        _uiState.update { it.copy(message = msg) }
+        playerManager.startUniversalFolderLoop(
+            tracks = tracks,
+            mode = mode,
+            loopCount = loopCount,
+            shuffle = shuffle,
+            folderKey = folderKey
+        )
+    }
+
+    fun cancelUniversalFolderLoop() {
+        playerManager.cancelUniversalFolderLoop()
+        _uiState.update { it.copy(message = "Folder loop stopped") }
+    }
+
     suspend fun getSavedTrackPosition(trackUri: String): Long {
         return repository.getSavedPosition(trackUri)
     }

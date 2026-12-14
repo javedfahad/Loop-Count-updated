@@ -123,7 +123,7 @@ fun AboutScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Version 1.0.0 • Updated Sep 22, 2026 • 100% Offline & Private",
+                text = "Version ${com.example.BuildConfig.VERSION_NAME} • Updated ${com.example.BuildConfig.BUILD_DATE} • 100% Offline & Private",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
             )

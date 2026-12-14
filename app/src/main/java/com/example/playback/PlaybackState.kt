@@ -2,6 +2,12 @@ package com.example.playback
 
 import com.example.model.AudioTrack
 
+enum class FolderLoopMode {
+    NONE,
+    ONE_BY_ONE,
+    LOOP_ALL
+}
+
 data class PlaybackState(
     val currentTrack: AudioTrack? = null,
     val isPlaying: Boolean = false,
@@ -38,13 +44,35 @@ data class PlaybackState(
     val isDualListenStream: Boolean = false,
 
     // Range Play & Skip Mode summary (e.g. "#8 → #6 (9 songs)")
-    val customRangeSummary: String? = null
+    val customRangeSummary: String? = null,
+
+    // Universal Folder Loop (One-by-One or Loop All)
+    val folderLoopMode: FolderLoopMode = FolderLoopMode.NONE,
+    val folderLoopFolderKey: String? = null,
+    val folderLoopTargetCount: Int = 0,
+    val folderLoopCurrentCount: Int = 0
 ) {
     val isRepeatActive: Boolean
         get() = repeatCountTotal > 0
 
     val isInfiniteRepeat: Boolean
         get() = repeatCountTotal == Int.MAX_VALUE
+
+    val isFolderLoopActive: Boolean
+        get() = folderLoopMode != FolderLoopMode.NONE && folderLoopTargetCount > 0
+
+    val folderLoopShortLabel: String
+        get() = when (folderLoopMode) {
+            FolderLoopMode.ONE_BY_ONE -> {
+                val trackNum = if (queue.isNotEmpty() && queueIndex >= 0) queueIndex + 1 else 1
+                "One by One • #$trackNum/${queue.size.coerceAtLeast(1)} • ${folderLoopCurrentCount}/${folderLoopTargetCount}x"
+            }
+            FolderLoopMode.LOOP_ALL -> {
+                val shuffleTag = if (isShuffle) " • Shuffle" else ""
+                "Loop All • Round $folderLoopCurrentCount/$folderLoopTargetCount$shuffleTag"
+            }
+            FolderLoopMode.NONE -> ""
+        }
 
     val repeatDisplayLabel: String
         get() = when {

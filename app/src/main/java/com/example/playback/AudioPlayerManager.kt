@@ -45,6 +45,7 @@ class AudioPlayerManager(
     private var activeFolderKey: String? = null
     private var magicTracksList: List<AudioTrack> = emptyList()
     private var magicLastTrackUri: String? = null
+    private var universalLoopOriginalTracks: List<AudioTrack> = emptyList()
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -376,17 +377,25 @@ class AudioPlayerManager(
         startPositionMs: Long = 0L,
         folderKey: String? = null,
         isInternalMagicCall: Boolean = false,
-        preserveCustomRange: Boolean = false
+        preserveCustomRange: Boolean = false,
+        preserveFolderLoop: Boolean = false
     ) {
         if (folderKey != null) {
             activeFolderKey = folderKey
         }
         if (!isInternalMagicCall) {
+            if (!preserveFolderLoop) {
+                universalLoopOriginalTracks = emptyList()
+            }
             _state.update {
                 it.copy(
                     isMagicRemixActive = false,
                     isDualListenStream = false,
-                    customRangeSummary = if (preserveCustomRange) it.customRangeSummary else null
+                    customRangeSummary = if (preserveCustomRange) it.customRangeSummary else null,
+                    folderLoopMode = if (preserveFolderLoop) it.folderLoopMode else FolderLoopMode.NONE,
+                    folderLoopFolderKey = if (preserveFolderLoop) it.folderLoopFolderKey else null,
+                    folderLoopTargetCount = if (preserveFolderLoop) it.folderLoopTargetCount else 0,
+                    folderLoopCurrentCount = if (preserveFolderLoop) it.folderLoopCurrentCount else 0
                 )
             }
             exoPlayer?.volume = 1.0f
@@ -434,6 +443,7 @@ class AudioPlayerManager(
         if (folderKey != null) {
             activeFolderKey = folderKey
         }
+        universalLoopOriginalTracks = emptyList()
         exoPlayer?.volume = 1.0f
         _state.update {
             it.copy(
@@ -446,7 +456,11 @@ class AudioPlayerManager(
                 folderTimerExpired = false,
                 isMagicRemixActive = false,
                 isDualListenStream = false,
-                customRangeSummary = summaryLabel
+                customRangeSummary = summaryLabel,
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0
             )
         }
         playTrack(
@@ -456,6 +470,73 @@ class AudioPlayerManager(
             folderKey = folderKey,
             preserveCustomRange = true
         )
+    }
+
+    /**
+     * Starts Universal Folder Loop:
+     * - [FolderLoopMode.ONE_BY_ONE]: Plays each song [loopCount] times in order (shuffle disabled),
+     *   then advances to the next song, and stops after the final song finishes its [loopCount]-th play.
+     * - [FolderLoopMode.LOOP_ALL]: Plays the entire folder from start to finish as 1 round, repeating
+     *   for [loopCount] full rounds (shuffle allowed), then stops cleanly.
+     */
+    fun startUniversalFolderLoop(
+        tracks: List<AudioTrack>,
+        mode: FolderLoopMode,
+        loopCount: Int,
+        shuffle: Boolean,
+        folderKey: String? = null
+    ) {
+        if (tracks.isEmpty() || mode == FolderLoopMode.NONE || loopCount <= 0) return
+        if (folderKey != null) {
+            activeFolderKey = folderKey
+        }
+        universalLoopOriginalTracks = tracks
+        val (initialQueue, effectiveShuffle) = FolderLoopEngine.buildInitialQueue(
+            originalTracks = tracks,
+            mode = mode,
+            requestedShuffle = shuffle
+        )
+        exoPlayer?.volume = 1.0f
+
+        _state.update {
+            it.copy(
+                isShuffle = effectiveShuffle,
+                repeatCountTotal = 0,
+                remainingCount = 0,
+                stopAfterFinish = false,
+                isFolderTimerActive = false,
+                isFolderTimerFadingOut = false,
+                folderTimerExpired = false,
+                isMagicRemixActive = false,
+                isDualListenStream = false,
+                customRangeSummary = null,
+                folderLoopMode = mode,
+                folderLoopFolderKey = folderKey,
+                folderLoopTargetCount = loopCount,
+                folderLoopCurrentCount = 1
+            )
+        }
+
+        playTrack(
+            track = initialQueue.first(),
+            queue = initialQueue,
+            startPositionMs = 0L,
+            folderKey = folderKey,
+            preserveFolderLoop = true
+        )
+    }
+
+    fun cancelUniversalFolderLoop() {
+        universalLoopOriginalTracks = emptyList()
+        _state.update {
+            it.copy(
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0
+            )
+        }
+        updateMediaMetadata()
     }
 
     /**
@@ -481,6 +562,7 @@ class AudioPlayerManager(
             folderName = "Dual Listen"
         )
 
+        universalLoopOriginalTracks = emptyList()
         _state.update {
             it.copy(
                 currentTrack = streamTrack,
@@ -489,7 +571,11 @@ class AudioPlayerManager(
                 currentPositionMs = startPositionMs,
                 durationMs = durationMs,
                 isDualListenStream = true,
-                isMagicRemixActive = false
+                isMagicRemixActive = false,
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0
             )
         }
 
@@ -533,6 +619,7 @@ class AudioPlayerManager(
 
         val (sliceDuration, startPos) = calculateSliceParameters(randomTrack)
 
+        universalLoopOriginalTracks = emptyList()
         _state.update {
             it.copy(
                 isMagicRemixActive = true,
@@ -544,7 +631,11 @@ class AudioPlayerManager(
                 repeatCountTotal = 0,
                 remainingCount = 0,
                 stopAfterFinish = false,
-                isFolderTimerActive = false
+                isFolderTimerActive = false,
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0
             )
         }
 
@@ -716,6 +807,7 @@ class AudioPlayerManager(
         saveCurrentTrackPosition()
         exoPlayer?.stop()
         exoPlayer?.volume = 1.0f
+        universalLoopOriginalTracks = emptyList()
         _state.update {
             it.copy(
                 isPlaying = false,
@@ -723,6 +815,10 @@ class AudioPlayerManager(
                 folderTimerExpired = false,
                 isMagicRemixActive = false,
                 isDualListenStream = false,
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0,
                 currentPositionMs = 0L
             )
         }
@@ -741,6 +837,7 @@ class AudioPlayerManager(
         exoPlayer?.volume = 1.0f
         releaseWakeLock()
         positionUpdateJob?.cancel()
+        universalLoopOriginalTracks = emptyList()
         _state.update {
             it.copy(
                 currentTrack = null,
@@ -752,7 +849,11 @@ class AudioPlayerManager(
                 isFolderTimerActive = false,
                 folderTimerExpired = false,
                 isMagicRemixActive = false,
-                isDualListenStream = false
+                isDualListenStream = false,
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0
             )
         }
         onSyncEvent?.invoke("STOP", 0L, null)
@@ -803,7 +904,10 @@ class AudioPlayerManager(
             }
             val nextTrack = queue.getOrNull(nextIndex)
             if (nextTrack != null && (queue.size > 1 || nextTrack.uri != currentState.currentTrack?.uri)) {
-                playTrack(nextTrack, queue, 0L, preserveCustomRange = true)
+                if (currentState.folderLoopMode == FolderLoopMode.ONE_BY_ONE) {
+                    _state.update { it.copy(folderLoopCurrentCount = 1) }
+                }
+                playTrack(nextTrack, queue, 0L, preserveCustomRange = true, preserveFolderLoop = true)
                 return
             }
         }
@@ -849,7 +953,10 @@ class AudioPlayerManager(
             }
             val prevTrack = queue.getOrNull(prevIndex)
             if (prevTrack != null && (queue.size > 1 || prevTrack.uri != currentState.currentTrack?.uri)) {
-                playTrack(prevTrack, queue, 0L, preserveCustomRange = true)
+                if (currentState.folderLoopMode == FolderLoopMode.ONE_BY_ONE) {
+                    _state.update { it.copy(folderLoopCurrentCount = 1) }
+                }
+                playTrack(prevTrack, queue, 0L, preserveCustomRange = true, preserveFolderLoop = true)
                 return
             }
         }
@@ -868,26 +975,44 @@ class AudioPlayerManager(
         }
     }
 
-    fun toggleShuffle() {
-        _state.update {
-            val newShuffle = !it.isShuffle
-            val currentTrack = it.currentTrack
-            val newQueue = if (newShuffle) {
-                val shuffled = it.queue.shuffled().toMutableList()
+    fun toggleShuffle(): Boolean {
+        val current = _state.value
+        // Shuffle is strictly disabled during One-by-One Folder Loop
+        if (current.folderLoopMode == FolderLoopMode.ONE_BY_ONE) {
+            return false
+        }
+
+        _state.update { state ->
+            val newShuffle = !state.isShuffle
+            val currentTrack = state.currentTrack
+
+            val newQueue = if (state.folderLoopMode == FolderLoopMode.LOOP_ALL && state.queue.isNotEmpty() && state.queueIndex >= 0) {
+                FolderLoopEngine.toggleShuffleForFolderLoop(
+                    mode = state.folderLoopMode,
+                    currentlyShuffled = state.isShuffle,
+                    queue = state.queue,
+                    queueIndex = state.queueIndex,
+                    originalTracks = universalLoopOriginalTracks
+                )?.second ?: state.queue
+            } else if (newShuffle) {
+                val shuffled = state.queue.shuffled().toMutableList()
                 if (currentTrack != null) {
                     shuffled.remove(currentTrack)
                     shuffled.add(0, currentTrack)
                 }
                 shuffled
             } else {
-                it.queue
+                state.queue
             }
-            it.copy(
+
+            state.copy(
                 isShuffle = newShuffle,
                 queue = newQueue,
                 queueIndex = currentTrack?.let { t -> newQueue.indexOfFirst { q -> q.uri == t.uri } } ?: 0
             )
         }
+        updateMediaMetadata()
+        return true
     }
 
     /**
@@ -948,11 +1073,18 @@ class AudioPlayerManager(
     fun setRepeatCount(count: Int, stopAfterFinish: Boolean) {
         val safeCount = count.coerceAtLeast(0)
         val safeStopAfterFinish = if (safeCount == Int.MAX_VALUE) false else stopAfterFinish
+        if (safeCount > 0) {
+            universalLoopOriginalTracks = emptyList()
+        }
         _state.update {
             it.copy(
                 repeatCountTotal = safeCount,
                 remainingCount = safeCount,
-                stopAfterFinish = safeStopAfterFinish
+                stopAfterFinish = safeStopAfterFinish,
+                folderLoopMode = if (safeCount > 0) FolderLoopMode.NONE else it.folderLoopMode,
+                folderLoopFolderKey = if (safeCount > 0) null else it.folderLoopFolderKey,
+                folderLoopTargetCount = if (safeCount > 0) 0 else it.folderLoopTargetCount,
+                folderLoopCurrentCount = if (safeCount > 0) 0 else it.folderLoopCurrentCount
             )
         }
         updateMediaMetadata()
@@ -1036,6 +1168,56 @@ class AudioPlayerManager(
                     }
                 }
                 return
+            }
+        }
+
+        // 1.5 Check Universal Folder Loop (One-by-One or Loop All)
+        if (currentState.isFolderLoopActive) {
+            when (
+                val step = FolderLoopEngine.onTrackEnded(
+                    mode = currentState.folderLoopMode,
+                    queue = currentState.queue,
+                    queueIndex = currentState.queueIndex,
+                    currentCount = currentState.folderLoopCurrentCount,
+                    targetCount = currentState.folderLoopTargetCount,
+                    isShuffle = currentState.isShuffle,
+                    originalTracks = universalLoopOriginalTracks
+                )
+            ) {
+                is FolderLoopEngine.NextStep.ReplayCurrent -> {
+                    _state.update { it.copy(folderLoopCurrentCount = step.newCount) }
+                    updateMediaMetadata()
+                    player.seekTo(0)
+                    player.play()
+                    return
+                }
+                is FolderLoopEngine.NextStep.PlayTrack -> {
+                    _state.update { it.copy(folderLoopCurrentCount = step.newCount) }
+                    playTrack(
+                        track = step.track,
+                        queue = step.queue,
+                        startPositionMs = 0L,
+                        folderKey = activeFolderKey,
+                        preserveFolderLoop = true
+                    )
+                    return
+                }
+                FolderLoopEngine.NextStep.StopComplete -> {
+                    universalLoopOriginalTracks = emptyList()
+                    player.pause()
+                    player.seekTo(0)
+                    _state.update {
+                        it.copy(
+                            isPlaying = false,
+                            folderLoopMode = FolderLoopMode.NONE,
+                            folderLoopFolderKey = null,
+                            folderLoopTargetCount = 0,
+                            folderLoopCurrentCount = 0
+                        )
+                    }
+                    updateMediaMetadata()
+                    return
+                }
             }
         }
 
@@ -1168,6 +1350,7 @@ class AudioPlayerManager(
         val loopSubtitle = when {
             currentState.isDualListenStream -> "📻 Dual Listen • Live from Host"
             currentState.isMagicRemixActive -> "✨ Magic Remix • ${currentState.magicFolderName ?: "Folder"}"
+            currentState.isFolderLoopActive -> "🔁 ${currentState.folderLoopShortLabel}"
             currentState.customRangeSummary != null -> "🎯 Range Play • ${currentState.customRangeSummary}"
             currentState.isInfiniteRepeat -> "Infinite Loop (∞)"
             currentState.isRepeatActive -> "Remaining: ${currentState.remainingCount}"

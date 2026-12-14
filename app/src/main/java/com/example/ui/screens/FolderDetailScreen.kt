@@ -30,8 +30,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -44,9 +46,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import android.widget.Toast
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
@@ -86,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
+import com.example.playback.FolderLoopMode
 import com.example.playback.PlaybackState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,10 +110,12 @@ import com.example.ui.components.TrackArtwork
 import com.example.ui.dialogs.CustomRangeDialog
 import com.example.ui.dialogs.FolderTimerDialog
 import com.example.ui.dialogs.TrackOptionsDialog
+import com.example.ui.dialogs.UniversalFolderLoopDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
+import com.example.util.AudioShareHelper
 import com.example.util.toProperTitleCase
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -128,6 +137,9 @@ fun FolderDetailScreen(
     onResumeFolder: ((List<AudioTrack>) -> Unit)? = null,
     onMagicRemix: ((List<AudioTrack>) -> Unit)? = null,
     onPlayCustomRange: ((List<AudioTrack>, String) -> Unit)? = null,
+    onStartUniversalFolderLoop: ((List<AudioTrack>, FolderLoopMode, Int, Boolean) -> Unit)? = null,
+    onCancelUniversalFolderLoop: (() -> Unit)? = null,
+    onToggleActiveShuffle: (() -> Boolean)? = null,
     onReorder: (List<AudioTrack>) -> Unit,
     onAddTracks: (List<AudioTrack>) -> Unit,
     onRemoveTrack: (String) -> Unit,
@@ -139,10 +151,23 @@ fun FolderDetailScreen(
     onAddMultipleTracksToFolder: ((Long, List<AudioTrack>) -> Unit)? = null,
     onCreateFolderWithMultipleTracks: ((String, List<AudioTrack>) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val currentFolderKey = remember(folder.id, folder.name) {
+        if (folder.id > 0) "user_${folder.id}" else "device_${folder.name}"
+    }
+    val isUniversalLoopActiveForThisFolder = playbackState?.isFolderLoopActive == true &&
+            (playbackState.folderLoopFolderKey == null || playbackState.folderLoopFolderKey == currentFolderKey)
+    val isOneByOneActiveHere = isUniversalLoopActiveForThisFolder &&
+            playbackState?.folderLoopMode == FolderLoopMode.ONE_BY_ONE
+    val isLoopAllActiveHere = isUniversalLoopActiveForThisFolder &&
+            playbackState?.folderLoopMode == FolderLoopMode.LOOP_ALL
+
     var showAddTracksDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var showCustomRangeDialog by remember { mutableStateOf(false) }
+    var showUniversalLoopDialog by remember { mutableStateOf(false) }
+    var showFolderFeaturesSheet by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
@@ -152,6 +177,15 @@ fun FolderDetailScreen(
     var renameInputText by remember { mutableStateOf(folder.name) }
     var showMenu by remember { mutableStateOf(false) }
     var isShuffleSelected by remember { mutableStateOf(false) }
+
+    // Keep folder shuffle button synced with active Universal Folder Loop state
+    LaunchedEffect(playbackState?.folderLoopMode, playbackState?.isShuffle, isUniversalLoopActiveForThisFolder) {
+        if (isOneByOneActiveHere) {
+            isShuffleSelected = false
+        } else if (isLoopAllActiveHere) {
+            isShuffleSelected = playbackState?.isShuffle == true
+        }
+    }
 
     // Multi-select state
     var isMultiSelectMode by remember { mutableStateOf(false) }
@@ -195,6 +229,226 @@ fun FolderDetailScreen(
                 onPlayCustomRange?.invoke(orderedQueue, summaryLabel)
             }
         )
+    }
+
+    if (showUniversalLoopDialog && localTracks.isNotEmpty()) {
+        UniversalFolderLoopDialog(
+            folderName = folder.name,
+            trackCount = localTracks.size,
+            initialShuffle = isShuffleSelected,
+            isLoopCurrentlyActive = isUniversalLoopActiveForThisFolder,
+            activeMode = playbackState?.folderLoopMode ?: FolderLoopMode.NONE,
+            activeTargetCount = playbackState?.folderLoopTargetCount ?: 3,
+            onDismiss = { showUniversalLoopDialog = false },
+            onStopLoop = { onCancelUniversalFolderLoop?.invoke() },
+            onStartLoop = { mode, loopCount, shuffle ->
+                isShuffleSelected = if (mode == FolderLoopMode.LOOP_ALL) shuffle else false
+                onStartUniversalFolderLoop?.invoke(localTracks, mode, loopCount, shuffle)
+            }
+        )
+    }
+
+    if (showFolderFeaturesSheet) {
+        val isTimerActive = playbackState?.isFolderTimerActive == true
+        val isRemixActiveForThisFolder = playbackState?.isMagicRemixActive == true &&
+                (playbackState.magicFolderName == folder.name || playbackState.magicFolderName == null)
+        val effectiveShuffleUi = !isOneByOneActiveHere && isShuffleSelected
+
+        ModalBottomSheet(
+            onDismissRequest = { showFolderFeaturesSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = GlassStyle.floatingBarBackground(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                Color.Transparent,
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f)
+                            )
+                        )
+                    )
+            ) {
+                AnimatedGlassBackdrop(
+                    modifier = Modifier.matchParentSize(),
+                    intensity = 0.85f
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                Text(
+                    text = "Folder Features",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${folder.name} • ${localTracks.size} ${if (localTracks.size == 1) "song" else "songs"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // 1. Play
+                FolderFeatureMenuRow(
+                    icon = Icons.Default.PlayArrow,
+                    title = "Play",
+                    subtitle = if (effectiveShuffleUi) "Play folder from start (Shuffled)" else "Play folder from start",
+                    onClick = {
+                        showFolderFeaturesSheet = false
+                        onPlayFolder(localTracks, 0, effectiveShuffleUi)
+                    },
+                    modifier = Modifier.testTag("folder_feature_play")
+                )
+
+                // 2. Resume
+                FolderFeatureMenuRow(
+                    icon = Icons.Default.Replay,
+                    title = "Resume",
+                    subtitle = "Continue where you left off",
+                    onClick = {
+                        showFolderFeaturesSheet = false
+                        onResumeFolder?.invoke(localTracks)
+                    },
+                    modifier = Modifier.testTag("folder_feature_resume")
+                )
+
+                // 3. Sleep Timer
+                FolderFeatureMenuRow(
+                    icon = Icons.Default.Timer,
+                    title = if (isTimerActive) "Cancel Sleep Timer" else "Sleep Timer",
+                    subtitle = if (isTimerActive) {
+                        "Active: ${playbackState?.folderTimerFormattedRemaining} • Tap to stop"
+                    } else {
+                        "Play folder for set minutes with soft fade-out"
+                    },
+                    badgeText = if (isTimerActive) playbackState?.folderTimerFormattedRemaining else null,
+                    isHighlighted = isTimerActive,
+                    onClick = {
+                        showFolderFeaturesSheet = false
+                        if (isTimerActive) {
+                            onCancelTimer?.invoke()
+                        } else {
+                            showTimerDialog = true
+                        }
+                    },
+                    modifier = Modifier.testTag("folder_feature_timer")
+                )
+
+                // 4. Shuffle
+                FolderFeatureMenuRow(
+                    icon = Icons.Default.Shuffle,
+                    title = "Shuffle",
+                    subtitle = when {
+                        isOneByOneActiveHere -> "Not available during One-by-One Loop"
+                        effectiveShuffleUi -> "Songs will play in random order"
+                        else -> "Play songs in normal order"
+                    },
+                    badgeText = when {
+                        isOneByOneActiveHere -> "Off"
+                        effectiveShuffleUi -> "ON"
+                        else -> "OFF"
+                    },
+                    isHighlighted = effectiveShuffleUi,
+                    onClick = {
+                        if (isOneByOneActiveHere) {
+                            Toast.makeText(
+                                context,
+                                "Shuffle is not available in One-by-One Loop",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else if (isLoopAllActiveHere) {
+                            val toggled = onToggleActiveShuffle?.invoke() ?: false
+                            if (toggled) {
+                                val newVal = !isShuffleSelected
+                                isShuffleSelected = newVal
+                                Toast.makeText(
+                                    context,
+                                    if (newVal) "Loop All Shuffle ON" else "Loop All Shuffle OFF",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } else {
+                            isShuffleSelected = !isShuffleSelected
+                            Toast.makeText(
+                                context,
+                                if (isShuffleSelected) "Folder Shuffle ON" else "Folder Shuffle OFF",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.testTag("folder_feature_shuffle")
+                )
+
+                // 5. Universal Folder Loop
+                FolderFeatureMenuRow(
+                    icon = if (isOneByOneActiveHere) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    title = "Universal Folder Loop",
+                    subtitle = if (isUniversalLoopActiveForThisFolder) {
+                        playbackState?.folderLoopShortLabel ?: "Active"
+                    } else {
+                        "Loop One by One or Loop All rounds"
+                    },
+                    badgeText = if (isUniversalLoopActiveForThisFolder) "Active" else null,
+                    isHighlighted = isUniversalLoopActiveForThisFolder,
+                    onClick = {
+                        showFolderFeaturesSheet = false
+                        showUniversalLoopDialog = true
+                    },
+                    modifier = Modifier.testTag("folder_feature_universal_loop")
+                )
+
+                // 6. Range Play & Skip
+                FolderFeatureMenuRow(
+                    icon = Icons.Default.PlaylistPlay,
+                    title = "Range Play & Skip",
+                    subtitle = playbackState?.customRangeSummary ?: "Choose start song, end song & skip songs",
+                    badgeText = if (playbackState?.customRangeSummary != null) "Active" else null,
+                    isHighlighted = playbackState?.customRangeSummary != null,
+                    onClick = {
+                        showFolderFeaturesSheet = false
+                        showCustomRangeDialog = true
+                    },
+                    modifier = Modifier.testTag("folder_feature_range_play")
+                )
+
+                // 7. Magic Remix
+                FolderFeatureMenuRow(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "Magic Remix",
+                    subtitle = if (isRemixActiveForThisFolder) {
+                        "Active • Cut #${playbackState?.magicTransitionCount ?: 1} • Tap for next cut"
+                    } else {
+                        "Continuous mashup highlights from this folder"
+                    },
+                    badgeText = "Beta",
+                    isHighlighted = isRemixActiveForThisFolder,
+                    onClick = {
+                        showFolderFeaturesSheet = false
+                        if (isRemixActiveForThisFolder) {
+                            onNext?.invoke()
+                        } else {
+                            onMagicRemix?.invoke(localTracks)
+                        }
+                    },
+                    modifier = Modifier.testTag("folder_feature_magic_remix")
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                }
+            }
+        }
     }
 
     if (showDeleteConfirmDialog) {
@@ -544,20 +798,33 @@ fun FolderDetailScreen(
                         }
                     },
                     actions = {
-                        TextButton(
+                        FilledTonalButton(
                             onClick = {
-                                if (selectedTracks.size == localTracks.size) {
-                                    selectedTracks.clear()
-                                } else {
-                                    selectedTracks.clear()
-                                    selectedTracks.addAll(localTracks)
-                                }
+                                AudioShareHelper.shareTracks(context, selectedTracks.toList())
                             },
-                            modifier = Modifier.testTag("folder_detail_select_all_toggle")
+                            enabled = selectedTracks.isNotEmpty(),
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContainerColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.4f)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .height(36.dp)
+                                .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 18.dp)
+                                .testTag("folder_detail_top_share_selected_button")
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share selected songs",
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (selectedTracks.isNotEmpty() && selectedTracks.size == localTracks.size) "Deselect All" else "Select All",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                text = "Share",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -616,6 +883,16 @@ fun FolderDetailScreen(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Universal Folder Loop") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Repeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    if (localTracks.isNotEmpty()) showUniversalLoopDialog = true
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Range Play & Skip") },
                                 leadingIcon = {
@@ -858,55 +1135,7 @@ fun FolderDetailScreen(
                                 )
                             }
 
-                            // 3. Shuffle Toggle Button
-                            val shuffleContainerColor = if (isShuffleSelected)
-                                MaterialTheme.colorScheme.secondaryContainer
-                            else
-                                MaterialTheme.colorScheme.surface
-                            val shuffleContentColor = if (isShuffleSelected)
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            else
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            val shuffleBorder = if (!isShuffleSelected) androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                            ) else null
-
-                            FilledTonalButton(
-                                onClick = { isShuffleSelected = !isShuffleSelected },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
-                                    .testTag("folder_detail_shuffle"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = shuffleContainerColor,
-                                    contentColor = shuffleContentColor
-                                ),
-                                border = shuffleBorder,
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                enabled = localTracks.isNotEmpty()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Shuffle,
-                                    contentDescription = "Shuffle",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = if (isShuffleSelected)
-                                        MaterialTheme.colorScheme.secondary
-                                    else
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    "Shuffle",
-                                    fontWeight = if (isShuffleSelected) FontWeight.Bold else FontWeight.Medium,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            }
-
-                            // 4. Play For (Timer) Button — Tapping again while active cancels the timer!
+                            // 3. Play For (Timer) Button — Tapping again while active cancels the timer!
                             val isTimerActive = playbackState?.isFolderTimerActive == true
                             if (isTimerActive) {
                                 FilledTonalButton(
@@ -942,149 +1171,195 @@ fun FolderDetailScreen(
                                     )
                                 }
                             } else {
-                                OutlinedButton(
+                                Surface(
                                     onClick = { showTimerDialog = true },
+                                    enabled = localTracks.isNotEmpty(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = GlassStyle.cardBackground(),
+                                    border = GlassStyle.luminousBorder(width = 1.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(42.dp)
                                         .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
-                                        .testTag("folder_detail_play_for"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                    enabled = localTracks.isNotEmpty()
+                                        .testTag("folder_detail_play_for")
                                 ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Timer,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            "Timer",
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 4. 3-Dot Folder Features Button (Frosted Glass button opening all folder features)
+                            val hasSpecialActiveMode = isUniversalLoopActiveForThisFolder ||
+                                    (!isOneByOneActiveHere && isShuffleSelected) ||
+                                    playbackState?.customRangeSummary != null ||
+                                    (playbackState?.isMagicRemixActive == true &&
+                                            (playbackState.magicFolderName == folder.name || playbackState.magicFolderName == null))
+
+                            Surface(
+                                onClick = { showFolderFeaturesSheet = true },
+                                enabled = localTracks.isNotEmpty(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = GlassStyle.cardBackground(isHighlighted = hasSpecialActiveMode),
+                                border = GlassStyle.luminousBorder(
+                                    width = if (hasSpecialActiveMode) 1.3.dp else 1.dp,
+                                    isHighlighted = hasSpecialActiveMode
+                                ),
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .bouncyGlassTouch(scaleDown = 0.85f, cornerRadius = 12.dp)
+                                    .animatedGlassShimmer(enabled = hasSpecialActiveMode, cornerRadius = 12.dp)
+                                    .testTag("folder_detail_features_menu")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        Icons.Default.Timer,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        "Timer",
-                                        fontWeight = FontWeight.Medium,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "All folder features",
+                                        tint = if (hasSpecialActiveMode) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Range Play & Skip + Magic Remix (Beta) Quick Actions
+                    // Compact active status pill ONLY when a special mode (Loop / Range / Remix) is currently running
                     if (localTracks.isNotEmpty()) {
                         val isRemixActiveForThisFolder = playbackState?.isMagicRemixActive == true &&
                                 (playbackState.magicFolderName == folder.name || playbackState.magicFolderName == null)
                         val activeRangeSummary = playbackState?.customRangeSummary
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 1. Range Play & Skip Button
-                            FilledTonalButton(
-                                onClick = { showCustomRangeDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 999.dp)
-                                    .testTag("folder_detail_range_play_button"),
+                        if (isUniversalLoopActiveForThisFolder) {
+                            Surface(
+                                onClick = { showUniversalLoopDialog = true },
                                 shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (activeRangeSummary != null)
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    else
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = if (activeRangeSummary != null) 0.55f else 0.28f)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .height(38.dp)
+                                    .testTag("folder_detail_universal_loop_active_pill")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlaylistPlay,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (activeRangeSummary != null) "Range: ${activeRangeSummary.substringBefore(" (")}" else "Range Play & Skip",
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            // 2. Magic Remix (Beta) Button
-                            if (isRemixActiveForThisFolder) {
-                                FilledTonalButton(
-                                    onClick = { onNext?.invoke() },
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 999.dp)
-                                        .testTag("folder_detail_magic_remix_active_banner"),
-                                    shape = RoundedCornerShape(999.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                        .fillMaxSize()
+                                        .padding(start = 12.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        Icons.Default.AutoAwesome,
+                                        imageVector = if (isOneByOneActiveHere) Icons.Default.RepeatOne else Icons.Default.Repeat,
                                         contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        "✨ Cut #${playbackState?.magicTransitionCount ?: 1} • Next",
+                                        text = playbackState?.folderLoopShortLabel ?: "Universal Folder Loop",
                                         fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { onCancelUniversalFolderLoop?.invoke() },
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .testTag("folder_detail_universal_loop_stop")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Stop Universal Folder Loop",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (activeRangeSummary != null) {
+                            Surface(
+                                onClick = { showCustomRangeDialog = true },
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlaylistPlay,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Range Play: $activeRangeSummary",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            } else {
-                                FilledTonalButton(
-                                    onClick = { onMagicRemix?.invoke(localTracks) },
+                            }
+                        } else if (isRemixActiveForThisFolder) {
+                            Surface(
+                                onClick = { onNext?.invoke() },
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .height(38.dp)
+                            ) {
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 999.dp)
-                                        .testTag("folder_detail_magic_remix_button"),
-                                    shape = RoundedCornerShape(999.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        Icons.Default.AutoAwesome,
+                                        imageVector = Icons.Default.AutoAwesome,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        "✨ Magic Remix",
+                                        text = "Magic Remix • Cut #${playbackState?.magicTransitionCount ?: 1} • Tap for Next",
                                         fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1508,6 +1783,108 @@ fun AddTracksToFolderDialog(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun FolderFeatureMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    badgeText: String? = null,
+    isHighlighted: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = GlassStyle.cardBackground(isHighlighted = isHighlighted),
+        border = GlassStyle.luminousBorder(
+            width = if (isHighlighted) 1.4.dp else 1.1.dp,
+            isHighlighted = isHighlighted
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 18.dp)
+            .animatedGlassShimmer(enabled = isHighlighted, cornerRadius = 18.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isHighlighted) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isHighlighted) Color.White.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isHighlighted) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (badgeText != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isHighlighted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    },
+                    border = GlassStyle.luminousBorder(width = 0.8.dp, isHighlighted = isHighlighted)
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isHighlighted) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
         }
     }
 }

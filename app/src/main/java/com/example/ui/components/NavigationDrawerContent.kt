@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 
 @Composable
 fun NavigationDrawerContent(
@@ -132,7 +133,7 @@ fun NavigationDrawerContent(
             // Footer
             Column(modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text(
-                    text = "Tuny Music v1.0.0",
+                    text = "Tuny Music v${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)

@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="shared_images" path="images/" />
+    <cache-path name="shared_audio" path="shared_audio/" />
     <cache-path name="cache_root" path="." />
     <external-cache-path name="external_cache" path="." />
     <external-files-path name="external_files" path="." />
+    <external-path name="external_storage" path="." />
     <files-path name="internal_files" path="." />
 </paths>

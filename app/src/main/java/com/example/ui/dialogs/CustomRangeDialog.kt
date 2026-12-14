@@ -58,7 +58,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import com.example.model.AudioTrack
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.bouncyGlassTouch
 
 /**
@@ -132,16 +136,33 @@ fun CustomRangeDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = GlassStyle.floatingBarBackground(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            Color.Transparent,
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f)
+                        )
+                    )
+                )
         ) {
+            AnimatedGlassBackdrop(
+                modifier = Modifier.matchParentSize(),
+                intensity = 0.8f
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+            ) {
             // Simple Title
             Text(
                 text = "Range Play & Skip",
@@ -312,14 +333,11 @@ fun CustomRangeDialog(
                         color = if (isSkipped)
                             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
                         else
-                            MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
+                            GlassStyle.cardBackground(),
+                        border = if (isSkipped) BorderStroke(
                             width = 1.dp,
-                            color = if (isSkipped)
-                                MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
-                            else
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
-                        ),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                        ) else GlassStyle.luminousBorder(width = 1.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("range_skip_item_$rank")
@@ -467,6 +485,7 @@ fun CustomRangeDialog(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+            }
         }
     }
 }
@@ -483,9 +502,11 @@ private fun SimpleSongPickerCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-        modifier = modifier.fillMaxWidth()
+        color = GlassStyle.cardBackground(),
+        border = GlassStyle.luminousBorder(width = 1.1.dp, isHighlighted = true),
+        modifier = modifier
+            .fillMaxWidth()
+            .bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 16.dp)
     ) {
         Column(
             modifier = Modifier
