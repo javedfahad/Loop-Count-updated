@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Inner groove -->
+    <path
+        android:fillColor="#1E0F38"
+        android:pathData="M54,22A32,32 0 1,0 54,86A32,32 0 1,0 54,22Z" />
+    <path
+        android:fillColor="#0F051D"
+        android:pathData="M54,30A24,24 0 1,0 54,78A24,24 0 1,0 54,30Z" />
+    <!-- Left acoustic bracket (Pink/Purple) -->
+    <path
+        android:strokeColor="#FF2A6D"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:pathData="M33,32A36,36 0 0,0 33,76" />
+    <!-- Right acoustic bracket (Cyan) -->
+    <path
+        android:strokeColor="#00DFD8"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:pathData="M75,32A36,36 0 0,1 75,76" />
+    <!-- Center Cyan Playhead Triangle -->
+    <path
+        android:fillColor="#00DFD8"
+        android:pathData="M46,40.5 L67,54 L46,67.5 Z" />
+</vector>

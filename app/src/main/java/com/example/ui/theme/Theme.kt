@@ -6,6 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -21,6 +23,8 @@ val TextPrimary = Color(0xFFF8FAFC)
 val TextSecondary = Color(0xFF94A3B8)
 val AccentGreen = Color(0xFF10B981)
 
+val LocalAccentColor = staticCompositionLocalOf { ThemeAccent.PURPLE }
+
 @Composable
 fun TunyMusicTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -33,10 +37,65 @@ fun TunyMusicTheme(
         ThemeMode.LIGHT -> false
     }
 
+    val isNoColor = accentColor == ThemeAccent.NONE
     val primary = accentColor.primaryColor
     val lightPrimaryContainer = accentColor.lightContainerColor
 
-    val colorScheme = if (isDark) {
+    val colorScheme = if (isNoColor) {
+        if (isDark) {
+            darkColorScheme(
+                primary = Color(0xFFE5E7EB),
+                onPrimary = Color(0xFF111315),
+                primaryContainer = Color(0xFF2E3035),
+                onPrimaryContainer = Color(0xFFF3F4F6),
+                secondary = Color(0xFFA1A1AA),
+                onSecondary = Color(0xFF111315),
+                secondaryContainer = Color(0xFF27272A),
+                onSecondaryContainer = Color(0xFFE4E4E7),
+                tertiary = Color(0xFF71717A),
+                onTertiary = Color.White,
+                background = Color(0xFF0C0C0E),
+                onBackground = Color(0xFFF4F4F5),
+                surface = Color(0xFF161618),
+                onSurface = Color(0xFFF4F4F5),
+                surfaceVariant = Color(0xFF222226),
+                onSurfaceVariant = Color(0xFFA1A1AA),
+                surfaceContainerLowest = Color(0xFF0E0E10),
+                surfaceContainerLow = Color(0xFF141417),
+                surfaceContainer = Color(0xFF1A1A1E),
+                surfaceContainerHigh = Color(0xFF202025),
+                surfaceContainerHighest = Color(0xFF27272D),
+                outline = Color(0xFF52525B),
+                outlineVariant = Color(0xFF3F3F46)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF18181B),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFE4E4E7),
+                onPrimaryContainer = Color(0xFF18181B),
+                secondary = Color(0xFF52525B),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFE4E4E7),
+                onSecondaryContainer = Color(0xFF27272A),
+                tertiary = Color(0xFF71717A),
+                onTertiary = Color.White,
+                background = Color(0xFFF4F4F5),
+                onBackground = Color(0xFF18181B),
+                surface = Color(0xFFFFFFFF),
+                onSurface = Color(0xFF18181B),
+                surfaceVariant = Color(0xFFE4E4E7),
+                onSurfaceVariant = Color(0xFF52525B),
+                surfaceContainerLowest = Color(0xFFFFFFFF),
+                surfaceContainerLow = Color(0xFFF4F4F5),
+                surfaceContainer = Color(0xFFECECEE),
+                surfaceContainerHigh = Color(0xFFE4E4E7),
+                surfaceContainerHighest = Color(0xFFD4D4D8),
+                outline = Color(0xFFA1A1AA),
+                outlineVariant = Color(0xFFD4D4D8)
+            )
+        }
+    } else if (isDark) {
         darkColorScheme(
             primary = primary,
             onPrimary = Color.White,
@@ -90,11 +149,13 @@ fun TunyMusicTheme(
         )
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalAccentColor provides accentColor) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }
 
 /**

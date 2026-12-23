@@ -1,5 +1,18 @@
 package com.example.ui.dialogs
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,26 +24,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,18 +51,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.animatedGlassShimmer
+import com.example.ui.theme.bouncyGlassTouch
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -59,118 +87,194 @@ fun RepeatCountDialog(
     onDismiss: () -> Unit,
     onStartRepeat: (count: Int, stopAfterFinish: Boolean) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     var selectedCount by remember { mutableStateOf(initialCount) }
     var isCustom by remember { mutableStateOf(initialCount > 15 && initialCount != Int.MAX_VALUE) }
-    var customInputText by remember { mutableStateOf(if (initialCount > 15 && initialCount != Int.MAX_VALUE) initialCount.toString() else "108") }
+    var customInputText by remember {
+        mutableStateOf(
+            if (initialCount > 15 && initialCount != Int.MAX_VALUE) initialCount.toString() else "108"
+        )
+    }
     var stopAfterFinish by remember { mutableStateOf(initialStopAfterFinish) }
+
+    // Drives playful 180-degree spin & bounce on the header icon whenever any option changes
+    var headerSpinTrigger by remember { mutableIntStateOf(0) }
+    val headerRotation = remember { Animatable(0f) }
+    val headerScale = remember { Animatable(1f) }
+    LaunchedEffect(headerSpinTrigger) {
+        if (headerSpinTrigger > 0) {
+            launch {
+                headerRotation.animateTo(
+                    targetValue = headerRotation.value + 180f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
+                )
+            }
+            launch {
+                headerScale.snapTo(1.22f)
+                headerScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)
+                )
+            }
+        }
+    }
+
+    // Drives luminous pulse ring & icon bounce on the "Stop after finish" card when toggled
+    var stopPulseTrigger by remember { mutableIntStateOf(0) }
+    val stopPulseAnim = remember { Animatable(0f) }
+    val stopIconScale = remember { Animatable(1f) }
+    LaunchedEffect(stopPulseTrigger) {
+        if (stopPulseTrigger > 0) {
+            launch {
+                stopPulseAnim.snapTo(1f)
+                stopPulseAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                stopIconScale.snapTo(1.32f)
+                stopIconScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.40f, stiffness = Spring.StiffnessMedium)
+                )
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = GlassStyle.floatingBarBackground(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 6.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-                // Header
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Repeat,
-                            contentDescription = "Repeat Counter",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Repeat Counter",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Select repetitions for current audio:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Presets Grid (Off, 1..15)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            AnimatedGlassBackdrop(
+                modifier = Modifier.matchParentSize(),
+                intensity = 0.70f
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp, vertical = 6.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+            // Header with responsive spinning Repeat icon
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = headerScale.value
+                            scaleY = headerScale.value
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // "Off" chip
-                    val isOffSelected = !isCustom && selectedCount == 0
-                    BentoSelectionChip(
-                        label = "Off",
-                        isSelected = isOffSelected,
-                        onClick = {
-                            isCustom = false
-                            selectedCount = 0
-                        },
-                        testTag = "repeat_chip_off"
+                    Icon(
+                        imageVector = Icons.Default.Repeat,
+                        contentDescription = "Repeat Counter",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .graphicsLayer {
+                                rotationZ = headerRotation.value
+                            }
                     )
-
-                    // 1..15 Times
-                    for (i in 1..15) {
-                        val isSelected = !isCustom && selectedCount == i
-                        val label = if (i == 1) "1 Time" else "$i Times"
-                        BentoSelectionChip(
-                            label = label,
-                            isSelected = isSelected,
-                            onClick = {
-                                isCustom = false
-                                selectedCount = i
-                            },
-                            testTag = "repeat_chip_$i"
-                        )
-                    }
-
-                    // Custom chip
-                    BentoSelectionChip(
-                        label = if (isCustom && customInputText.isNotBlank()) "Custom ($customInputText)" else "Custom",
-                        isSelected = isCustom,
-                        onClick = {
-                            isCustom = true
-                        },
-                        testTag = "repeat_chip_custom"
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Repeat Counter",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    Text(
+                        text = "Select repetitions for current audio:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
-                    // Infinite chip (loop continuously without count)
-                    val isInfiniteSelected = !isCustom && selectedCount == Int.MAX_VALUE
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Presets Grid (Off, 1..15, Custom, Infinite)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // "Off" chip
+                val isOffSelected = !isCustom && selectedCount == 0
+                BentoSelectionChip(
+                    label = "Off",
+                    isSelected = isOffSelected,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isCustom = false
+                        selectedCount = 0
+                        headerSpinTrigger++
+                    },
+                    testTag = "repeat_chip_off"
+                )
+
+                // 1..15 Times
+                for (i in 1..15) {
+                    val isSelected = !isCustom && selectedCount == i
+                    val label = if (i == 1) "1 Time" else "$i Times"
                     BentoSelectionChip(
-                        label = "Infinite (∞)",
-                        isSelected = isInfiniteSelected,
+                        label = label,
+                        isSelected = isSelected,
                         onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             isCustom = false
-                            selectedCount = Int.MAX_VALUE
-                            stopAfterFinish = false
+                            selectedCount = i
+                            headerSpinTrigger++
                         },
-                        testTag = "repeat_chip_infinite"
+                        testTag = "repeat_chip_$i"
                     )
                 }
 
-                // Custom Input Field
-                if (isCustom) {
+                // Custom chip
+                BentoSelectionChip(
+                    label = if (isCustom && customInputText.isNotBlank()) "Custom ($customInputText)" else "Custom",
+                    isSelected = isCustom,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isCustom = true
+                        headerSpinTrigger++
+                    },
+                    testTag = "repeat_chip_custom"
+                )
+
+                // Infinite chip (loop continuously without count)
+                val isInfiniteSelected = !isCustom && selectedCount == Int.MAX_VALUE
+                BentoSelectionChip(
+                    label = "Infinite (∞)",
+                    isSelected = isInfiniteSelected,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isCustom = false
+                        selectedCount = Int.MAX_VALUE
+                        stopAfterFinish = false
+                        headerSpinTrigger++
+                    },
+                    testTag = "repeat_chip_infinite"
+                )
+            }
+
+            // Custom Input Field with smooth expand/collapse
+            AnimatedVisibility(
+                visible = isCustom,
+                enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+            ) {
+                Column {
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = customInputText,
@@ -188,101 +292,217 @@ fun RepeatCountDialog(
                         shape = RoundedCornerShape(14.dp)
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(18.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+            Spacer(modifier = Modifier.height(14.dp))
 
-                // Stop after finish toggle (disabled when Infinite loop is selected)
-                val isStopAfterDisabled = !isCustom && selectedCount == Int.MAX_VALUE
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !isStopAfterDisabled) { stopAfterFinish = !stopAfterFinish }
-                        .testTag("stop_after_finish_toggle"),
-                    color = if (isStopAfterDisabled)
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                    else
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Stop after finish",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isStopAfterDisabled)
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                else
-                                    MaterialTheme.colorScheme.onSurface
+            // Stop after finish toggle with elastic touch, glow pulse & shimmer effect
+            val isStopAfterDisabled = !isCustom && selectedCount == Int.MAX_VALUE
+            val isStopEffectivelyOn = !isStopAfterDisabled && stopAfterFinish
+            val primaryColor = MaterialTheme.colorScheme.primary
+
+            val stopCardBg by animateColorAsState(
+                targetValue = when {
+                    isStopAfterDisabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                    isStopEffectivelyOn -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
+                },
+                animationSpec = tween(durationMillis = 240),
+                label = "stop_card_bg"
+            )
+            val stopBorderColor by animateColorAsState(
+                targetValue = when {
+                    isStopAfterDisabled -> Color.Transparent
+                    isStopEffectivelyOn -> primaryColor.copy(alpha = 0.72f)
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                },
+                animationSpec = tween(durationMillis = 240),
+                label = "stop_border_color"
+            )
+            val stopIconBg by animateColorAsState(
+                targetValue = if (isStopEffectivelyOn) primaryColor
+                else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isStopAfterDisabled) 0.4f else 0.9f),
+                animationSpec = tween(durationMillis = 220),
+                label = "stop_icon_bg"
+            )
+            val stopIconTint by animateColorAsState(
+                targetValue = when {
+                    isStopAfterDisabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    isStopEffectivelyOn -> MaterialTheme.colorScheme.onPrimary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = tween(durationMillis = 220),
+                label = "stop_icon_tint"
+            )
+
+            fun toggleStopAfter() {
+                if (!isStopAfterDisabled) {
+                    stopAfterFinish = !stopAfterFinish
+                    stopPulseTrigger++
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (!isStopAfterDisabled) {
+                            Modifier.bouncyGlassTouch(scaleDown = 0.93f, cornerRadius = 16.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .animatedGlassShimmer(enabled = isStopEffectivelyOn, cornerRadius = 16.dp)
+                    .drawWithContent {
+                        drawContent()
+                        val pulse = stopPulseAnim.value
+                        if (pulse > 0.01f) {
+                            val cr = CornerRadius(16.dp.toPx(), 16.dp.toPx())
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        primaryColor.copy(alpha = 0.28f * pulse),
+                                        Color.White.copy(alpha = 0.22f * pulse),
+                                        primaryColor.copy(alpha = 0.28f * pulse)
+                                    )
+                                ),
+                                cornerRadius = cr
                             )
-                            Text(
-                                text = if (isStopAfterDisabled)
-                                    "Disabled for Infinite loop • Stop music manually"
-                                else if (selectedCount > 0 || (isCustom && customInputText.isNotBlank()))
-                                    "Stop after all repetitions complete"
-                                else
-                                    "Stop playback after this song finishes",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isStopAfterDisabled)
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                                else
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                            drawRoundRect(
+                                color = primaryColor.copy(alpha = 0.85f * pulse),
+                                cornerRadius = cr,
+                                style = Stroke(width = (2.5.dp * pulse).toPx())
                             )
                         }
-                        Switch(
-                            checked = if (isStopAfterDisabled) false else stopAfterFinish,
-                            onCheckedChange = { stopAfterFinish = it },
-                            enabled = !isStopAfterDisabled
+                    }
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(enabled = !isStopAfterDisabled) { toggleStopAfter() }
+                    .testTag("stop_after_finish_toggle"),
+                color = stopCardBg,
+                border = BorderStroke(if (isStopEffectivelyOn) 1.5.dp else 1.dp, stopBorderColor),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .graphicsLayer {
+                                scaleX = stopIconScale.value
+                                scaleY = stopIconScale.value
+                            }
+                            .clip(CircleShape)
+                            .background(stopIconBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.StopCircle,
+                            contentDescription = "Stop after finish",
+                            tint = stopIconTint,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Stop after finish",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isStopAfterDisabled)
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            else
+                                MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isStopAfterDisabled)
+                                "Disabled for Infinite loop • Stop music manually"
+                            else if (selectedCount > 0 || (isCustom && customInputText.isNotBlank()))
+                                if (isStopEffectivelyOn) "Will stop right after repetitions finish"
+                                else "Stop after all repetitions complete"
+                            else
+                                "Stop playback after this song finishes",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isStopAfterDisabled)
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            else
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Switch(
+                        checked = isStopEffectivelyOn,
+                        onCheckedChange = { newVal ->
+                            if (!isStopAfterDisabled) {
+                                stopAfterFinish = newVal
+                                stopPulseTrigger++
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        },
+                        enabled = !isStopAfterDisabled,
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Actions: Cancel & Apply (both with tactile bounce + glass touch effect)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+            ) {
+                TextButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 16.dp)
+                        .testTag("repeat_cancel_button")
+                ) {
+                    Text("Cancel", fontWeight = FontWeight.SemiBold)
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Actions: Cancel & Apply
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val finalCount = if (isCustom) {
+                            customInputText.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                        } else {
+                            selectedCount
+                        }
+                        val finalStopAfterFinish = if (finalCount == Int.MAX_VALUE) false else stopAfterFinish
+                        onStartRepeat(finalCount, finalStopAfterFinish)
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .bouncyGlassTouch(scaleDown = 0.87f, cornerRadius = 16.dp)
+                        .animatedGlassShimmer(enabled = true, cornerRadius = 16.dp)
+                        .testTag("repeat_start_button")
                 ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("repeat_cancel_button")
-                    ) {
-                        Text("Cancel", fontWeight = FontWeight.SemiBold)
-                    }
-
-                    Button(
-                        onClick = {
-                            val finalCount = if (isCustom) {
-                                customInputText.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                            } else {
-                                selectedCount
-                            }
-                            val finalStopAfterFinish = if (finalCount == Int.MAX_VALUE) false else stopAfterFinish
-                            onStartRepeat(finalCount, finalStopAfterFinish)
-                            onDismiss()
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier.testTag("repeat_start_button")
-                    ) {
-                        Text("Apply", fontWeight = FontWeight.Bold)
-                    }
+                    Text("Apply", fontWeight = FontWeight.Bold)
                 }
             }
         }
+        }
+    }
 }
 
 @Composable
@@ -292,16 +512,89 @@ private fun BentoSelectionChip(
     onClick: () -> Unit,
     testTag: String = ""
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(durationMillis = 190),
+        label = "chip_bg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 190),
+        label = "chip_text"
+    )
+
+    // Rubber jiggle state: independent squash-and-stretch (X/Y) + tiny playful tilt wobble
+    var jiggleTrigger by remember { mutableIntStateOf(0) }
+    val scaleXAnim = remember { Animatable(1f) }
+    val scaleYAnim = remember { Animatable(1f) }
+    val tiltAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(jiggleTrigger) {
+        if (jiggleTrigger > 0) {
+            val tiltDir = if (jiggleTrigger % 2 == 0) 1f else -1f
+            // Quick squash wide & short, then elastic jelly rebound!
+            launch {
+                scaleXAnim.snapTo(1.22f)
+                scaleXAnim.animateTo(
+                    targetValue = if (isSelected) 1.04f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.26f, // Extra bouncy rubber oscillation
+                        stiffness = 480f
+                    )
+                )
+            }
+            launch {
+                scaleYAnim.snapTo(0.76f)
+                scaleYAnim.animateTo(
+                    targetValue = if (isSelected) 1.04f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.26f,
+                        stiffness = 480f
+                    )
+                )
+            }
+            launch {
+                tiltAnim.snapTo(5.5f * tiltDir)
+                tiltAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.28f,
+                        stiffness = 460f
+                    )
+                )
+            }
+        }
+    }
+
+    // Smoothly settle resting scale when selection changes from another chip
+    LaunchedEffect(isSelected) {
+        if (jiggleTrigger == 0 || !isSelected) {
+            val target = if (isSelected) 1.04f else 1f
+            launch { scaleXAnim.animateTo(target, spring(dampingRatio = 0.45f, stiffness = 380f)) }
+            launch { scaleYAnim.animateTo(target, spring(dampingRatio = 0.45f, stiffness = 380f)) }
+        }
+    }
+
     Surface(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = scaleXAnim.value
+                scaleY = scaleYAnim.value
+                rotationZ = tiltAnim.value
+            }
+            .bouncyGlassTouch(scaleDown = 1f, cornerRadius = 12.dp, enableGlassFlash = true)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable {
+                jiggleTrigger++
+                onClick()
+            }
             .testTag(testTag),
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        border = if (isSelected) null else androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+        color = bgColor,
+        border = BorderStroke(
+            width = if (isSelected) 1.4.dp else 1.dp,
+            color = if (isSelected) Color.White.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
         )
     ) {
         Box(
@@ -312,7 +605,7 @@ private fun BentoSelectionChip(
                 text = label,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                color = textColor
             )
         }
     }

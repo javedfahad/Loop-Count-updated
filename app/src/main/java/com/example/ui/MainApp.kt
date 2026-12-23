@@ -13,6 +13,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,9 +23,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.example.BuildConfig
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
+import com.example.ui.components.BrandPreferences
+import com.example.ui.components.LocalBrandStyle
 import com.example.ui.components.NavigationDrawerContent
+import com.example.ui.dialogs.AppUpdateDialog
+import com.example.ui.dialogs.DualListenBottomSheet
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.FolderDetailScreen
@@ -57,11 +63,15 @@ fun MainApp(
 
     val uiState by viewModel.uiState.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
+    val dualListenState by viewModel.dualListenState.collectAsState()
 
     var currentScreen by remember { mutableStateOf(Screen.SPLASH) }
     var previousScreenBeforeNowPlaying by remember { mutableStateOf(Screen.HOME) }
     var selectedFolderId by remember { mutableStateOf<Long?>(null) }
     var selectedDeviceFolderName by remember { mutableStateOf<String?>(null) }
+    var showDualListenSheet by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var brandStyle by remember { mutableStateOf(BrandPreferences.load(context)) }
 
     val targetScreen by viewModel.targetScreen.collectAsState()
     LaunchedEffect(targetScreen) {
@@ -107,7 +117,8 @@ fun MainApp(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalBrandStyle provides brandStyle) {
+        Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = currentScreen,
             transitionSpec = {
@@ -143,6 +154,10 @@ fun MainApp(
                         gesturesEnabled = drawerState.isOpen,
                         drawerContent = {
                             NavigationDrawerContent(
+                                onOpenDualListen = {
+                                    scope.launch { drawerState.close() }
+                                    showDualListenSheet = true
+                                },
                                 onNavigateToSupport = {
                                     scope.launch { drawerState.close() }
                                     currentScreen = Screen.SUPPORT
@@ -154,6 +169,10 @@ fun MainApp(
                                 onNavigateToAbout = {
                                     scope.launch { drawerState.close() }
                                     currentScreen = Screen.ABOUT
+                                },
+                                onCheckForUpdate = {
+                                    scope.launch { drawerState.close() }
+                                    showUpdateDialog = true
                                 },
                                 onCloseDrawer = {
                                     scope.launch { drawerState.close() }
@@ -269,6 +288,8 @@ fun MainApp(
                         onReorder = { reordered ->
                             if (activeUserFolder.id > 0) {
                                 viewModel.reorderFolderTracks(activeUserFolder.id, reordered)
+                            } else {
+                                viewModel.reorderDeviceFolderTracks(activeUserFolder.name, reordered)
                             }
                         },
                         onAddTracks = { tracks ->
@@ -316,6 +337,12 @@ fun MainApp(
                         onThemeModeSelected = { viewModel.setThemeMode(it) },
                         onAccentSelected = { viewModel.setAccentColor(it) },
                         onClearCache = { viewModel.clearAppCache() },
+                        currentBrandStyle = brandStyle,
+                        onBrandStyleSelected = { selected ->
+                            brandStyle = selected
+                            BrandPreferences.save(context, selected)
+                        },
+                        onReplaySplash = { currentScreen = Screen.SPLASH },
                         onBack = { currentScreen = Screen.HOME }
                     )
                 }
@@ -345,12 +372,28 @@ fun MainApp(
                     NowPlayingScreen(
                         playbackState = playbackState,
                         playerManager = viewModel.playerManager,
+                        isDualListenConnected = dualListenState.isConnected,
+                        onOpenDualListen = { showDualListenSheet = true },
                         onBack = {
                             currentScreen = previousScreenBeforeNowPlaying
                         }
                     )
                 }
             }
+        }
+
+        if (showDualListenSheet) {
+            DualListenBottomSheet(
+                dualListenManager = viewModel.dualListenManager,
+                onDismiss = { showDualListenSheet = false }
+            )
+        }
+
+        if (showUpdateDialog && BuildConfig.DIRECT_RELEASE) {
+            AppUpdateDialog(
+                onDismiss = { showUpdateDialog = false }
+            )
+        }
         }
     }
 }

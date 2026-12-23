@@ -20,9 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.TextButton
+import com.example.ui.components.BrandStyle
+import com.example.ui.components.ClassicLoopifyLogo
+import com.example.ui.components.EnhancedLoopifyLogo
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.ThemeAccent
@@ -58,6 +64,9 @@ fun AppearanceScreen(
     onThemeModeSelected: (ThemeMode) -> Unit,
     onAccentSelected: (ThemeAccent) -> Unit,
     onClearCache: () -> Unit = {},
+    currentBrandStyle: BrandStyle = BrandStyle.ENHANCED,
+    onBrandStyleSelected: (BrandStyle) -> Unit = {},
+    onReplaySplash: () -> Unit = {},
     onBack: () -> Unit
 ) {
     Scaffold(
@@ -144,7 +153,7 @@ fun AppearanceScreen(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
-                // Section 2: Accent Color (12 rich colors in a clean 2-column grid)
+                // Section 2: Accent Color (None + 12 colors in a clean 2-column grid)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -158,7 +167,7 @@ fun AppearanceScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "${ThemeAccent.values().size} colors",
+                        text = if (currentAccent == ThemeAccent.NONE) "No color" else "Tap again to clear",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -166,7 +175,19 @@ fun AppearanceScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val accents = ThemeAccent.values().toList()
+                // Dedicated "None" button for users who prefer zero accent color
+                ThemeModeCard(
+                    title = "None",
+                    subtitle = "No accent color — clean neutral look",
+                    icon = Icons.Default.Block,
+                    isSelected = currentAccent == ThemeAccent.NONE,
+                    onClick = { onAccentSelected(ThemeAccent.NONE) },
+                    testTag = "accent_none"
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val accents = ThemeAccent.entries.filter { it != ThemeAccent.NONE }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     accents.chunked(2).forEach { rowAccents ->
                         Row(
@@ -177,7 +198,15 @@ fun AppearanceScreen(
                                 AccentColorCard(
                                     accent = accent,
                                     isSelected = currentAccent == accent,
-                                    onClick = { onAccentSelected(accent) },
+                                    onClick = {
+                                        // Tapping the same color a second time clears it to None
+                                        val nextAccent = if (currentAccent == accent) {
+                                            ThemeAccent.NONE
+                                        } else {
+                                            accent
+                                        }
+                                        onAccentSelected(nextAccent)
+                                    },
                                     testTag = "accent_${accent.name.lowercase()}",
                                     modifier = Modifier.weight(1f)
                                 )
@@ -187,6 +216,61 @@ fun AppearanceScreen(
                             }
                         }
                     }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                // Section 3: Logo & Opening Style (side-by-side live previews + instant replay)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "LOGO & OPENING",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    TextButton(
+                        onClick = onReplaySplash,
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                            .testTag("replay_splash_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Replay opening",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Replay",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BrandStyleCard(
+                        title = "Crisp & Animated",
+                        subtitle = "Enhanced details, glow & opening animation",
+                        isSelected = currentBrandStyle == BrandStyle.ENHANCED,
+                        preview = { EnhancedLoopifyLogo(size = 44.dp) },
+                        onClick = { onBrandStyleSelected(BrandStyle.ENHANCED) },
+                        testTag = "brand_style_enhanced"
+                    )
+                    BrandStyleCard(
+                        title = "Classic Original",
+                        subtitle = "Saved previous logo & simple opening",
+                        isSelected = currentBrandStyle == BrandStyle.CLASSIC,
+                        preview = { ClassicLoopifyLogo(size = 44.dp) },
+                        onClick = { onBrandStyleSelected(BrandStyle.CLASSIC) },
+                        testTag = "brand_style_classic"
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(36.dp))
@@ -334,6 +418,70 @@ private fun AccentColorCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun BrandStyleCard(
+    title: String,
+    subtitle: String,
+    isSelected: Boolean,
+    preview: @Composable () -> Unit,
+    onClick: () -> Unit,
+    testTag: String = ""
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyGlassTouch(scaleDown = 0.93f, cornerRadius = 20.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(20.dp),
+        color = GlassStyle.cardBackground(isSelected = isSelected),
+        border = GlassStyle.luminousBorder(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            isSelected = isSelected
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            preview()
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
     }
 }

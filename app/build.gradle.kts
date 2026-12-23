@@ -16,11 +16,14 @@ android {
         applicationId = "com.aistudio.tunymusic.kxmptz"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.5"
 
         val buildDate = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date())
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
+        // Set to false when building for Google Play Store to hide direct-only options
+        // (Support Tuny Music and in-app Check for Update from eertlab.in).
+        buildConfigField("boolean", "DIRECT_RELEASE", "true")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -93,6 +96,8 @@ dependencies {
 
     implementation(libs.coil)
     implementation(libs.coil.compose)
+    implementation(libs.play.services.nearby)
+    implementation(libs.androidx.fragment)
 
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")

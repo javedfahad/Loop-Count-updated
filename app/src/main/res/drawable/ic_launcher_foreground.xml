@@ -1,29 +1,300 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Inner groove -->
+
+    <!-- Subtle outer ambient glow disc -->
+    <path android:pathData="M54,22A32,32 0 1,0 54,86A32,32 0 1,0 54,22Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="46"
+                android:centerY="44"
+                android:gradientRadius="38">
+                <item android:offset="0" android:color="#FF2D1952" />
+                <item android:offset="0.65" android:color="#FF170B2D" />
+                <item android:offset="1" android:color="#FF0A0316" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp concentric vinyl micro-grooves -->
     <path
-        android:fillColor="#1E0F38"
-        android:pathData="M54,22A32,32 0 1,0 54,86A32,32 0 1,0 54,22Z" />
+        android:pathData="M54,24.4A29.6,29.6 0 1,0 54,83.6A29.6,29.6 0 1,0 54,24.4Z"
+        android:strokeColor="#14FFFFFF"
+        android:strokeWidth="0.45" />
     <path
-        android:fillColor="#0F051D"
-        android:pathData="M54,30A24,24 0 1,0 54,78A24,24 0 1,0 54,30Z" />
-    <!-- Left acoustic bracket (Pink/Purple) -->
+        android:pathData="M54,26.6A27.4,27.4 0 1,0 54,81.4A27.4,27.4 0 1,0 54,26.6Z"
+        android:strokeColor="#0DFFFFFF"
+        android:strokeWidth="0.45" />
+
+    <!-- Elevated mid ring -->
+    <path android:pathData="M54,29.5A24.5,24.5 0 1,0 54,78.5A24.5,24.5 0 1,0 54,29.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="49"
+                android:centerY="48"
+                android:gradientRadius="28">
+                <item android:offset="0" android:color="#FF261447" />
+                <item android:offset="1" android:color="#FF140928" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Recessed acoustic center core -->
+    <path android:pathData="M54,36.5A17.5,17.5 0 1,0 54,71.5A17.5,17.5 0 1,0 54,36.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="56"
+                android:centerY="56"
+                android:gradientRadius="22">
+                <item android:offset="0" android:color="#FF130829" />
+                <item android:offset="1" android:color="#FF070211" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp machined core bevel rim -->
     <path
-        android:strokeColor="#FF2A6D"
-        android:strokeWidth="6.5"
-        android:strokeLineCap="round"
-        android:pathData="M33,32A36,36 0 0,0 33,76" />
-    <!-- Right acoustic bracket (Cyan) -->
+        android:pathData="M54,36.5A17.5,17.5 0 1,0 54,71.5A17.5,17.5 0 1,0 54,36.5Z"
+        android:strokeWidth="0.65">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="37"
+                android:startY="37"
+                android:endX="71"
+                android:endY="71">
+                <item android:offset="0" android:color="#55FF3D7F" />
+                <item android:offset="0.5" android:color="#2EFFFFFF" />
+                <item android:offset="1" android:color="#5500F0E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft glow halos under left & right acoustic brackets -->
     <path
-        android:strokeColor="#00DFD8"
-        android:strokeWidth="6.5"
-        android:strokeLineCap="round"
-        android:pathData="M75,32A36,36 0 0,1 75,76" />
-    <!-- Center Cyan Playhead Triangle -->
+        android:pathData="M39.74,32.86 A25.5,25.5 0 0,0 39.74,75.14"
+        android:strokeWidth="10.8"
+        android:strokeAlpha="0.26"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="29"
+                android:endX="32"
+                android:endY="79">
+                <item android:offset="0" android:color="#FFFF3D7F" />
+                <item android:offset="0.55" android:color="#FFC026D3" />
+                <item android:offset="1" android:color="#FF7C3AED" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#00DFD8"
-        android:pathData="M46,40.5 L67,54 L46,67.5 Z" />
+        android:pathData="M68.26,32.86 A25.5,25.5 0 0,1 68.26,75.14"
+        android:strokeWidth="10.8"
+        android:strokeAlpha="0.26"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="76"
+                android:startY="29"
+                android:endX="76"
+                android:endY="79">
+                <item android:offset="0" android:color="#FF7C3AED" />
+                <item android:offset="0.52" android:color="#FF0EA5E9" />
+                <item android:offset="1" android:color="#FF00F0E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bold main Left acoustic sound bracket (Pink -> Magenta -> Violet) -->
+    <path
+        android:pathData="M39.74,32.86 A25.5,25.5 0 0,0 39.74,75.14"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="29"
+                android:endX="32"
+                android:endY="79">
+                <item android:offset="0" android:color="#FFFF3D7F" />
+                <item android:offset="0.52" android:color="#FFC026D3" />
+                <item android:offset="1" android:color="#FF7C3AED" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bold main Right acoustic sound bracket (Violet -> Sky -> Electric Cyan) -->
+    <path
+        android:pathData="M68.26,32.86 A25.5,25.5 0 0,1 68.26,75.14"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="76"
+                android:startY="29"
+                android:endX="76"
+                android:endY="79">
+                <item android:offset="0" android:color="#FF7C3AED" />
+                <item android:offset="0.5" android:color="#FF0EA5E9" />
+                <item android:offset="1" android:color="#FF00F0E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy crest highlights running down each bracket -->
+    <path
+        android:pathData="M36.94,35.05 A25.5,25.5 0 0,0 36.94,72.95"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="35"
+                android:endX="32"
+                android:endY="73">
+                <item android:offset="0" android:color="#99FFB3CE" />
+                <item android:offset="0.5" android:color="#2EFFFFFF" />
+                <item android:offset="1" android:color="#77C4B5FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M71.06,35.05 A25.5,25.5 0 0,1 71.06,72.95"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="76"
+                android:startY="35"
+                android:endX="76"
+                android:endY="73">
+                <item android:offset="0" android:color="#77C4B5FD" />
+                <item android:offset="0.5" android:color="#30FFFFFF" />
+                <item android:offset="1" android:color="#A6CFFAFE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Secondary inner acoustic echo arcs -->
+    <path
+        android:pathData="M37.23,43.11 A20.0,20.0 0 0,0 37.23,64.89"
+        android:strokeWidth="1.55"
+        android:strokeAlpha="0.52"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="43"
+                android:endX="34"
+                android:endY="65">
+                <item android:offset="0" android:color="#FFFF3D7F" />
+                <item android:offset="1" android:color="#FF7C3AED" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M70.77,43.11 A20.0,20.0 0 0,1 70.77,64.89"
+        android:strokeWidth="1.55"
+        android:strokeAlpha="0.52"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="74"
+                android:startY="43"
+                android:endX="74"
+                android:endY="65">
+                <item android:offset="0" android:color="#FF7C3AED" />
+                <item android:offset="1" android:color="#FF00F0E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft drop shadow under rounded playhead -->
+    <path
+        android:fillColor="#88000000"
+        android:pathData="M47.20,46.50 Q47.20,44.30 49.09,45.42 L63.51,53.98 Q65.40,55.10 63.51,56.22 L49.09,64.78 Q47.20,65.90 47.20,63.70 Z" />
+
+    <!-- Subtle electric cyan glow behind playhead -->
+    <path
+        android:pathData="M47.20,45.40 Q47.20,43.20 49.09,44.32 L63.51,52.88 Q65.40,54.00 63.51,55.12 L49.09,63.68 Q47.20,64.80 47.20,62.60 Z"
+        android:strokeColor="#4800F0E0"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round" />
+
+    <!-- Crisp Rounded-Vertex 3D Cyan Playhead Triangle -->
+    <path
+        android:pathData="M47.20,45.40 Q47.20,43.20 49.09,44.32 L63.51,52.88 Q65.40,54.00 63.51,55.12 L49.09,63.68 Q47.20,64.80 47.20,62.60 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="47"
+                android:startY="43"
+                android:endX="65"
+                android:endY="65">
+                <item android:offset="0" android:color="#FFE0F9FF" />
+                <item android:offset="0.48" android:color="#FF00F0E0" />
+                <item android:offset="1" android:color="#FF009ED6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Thin specular highlight rim around playhead -->
+    <path
+        android:pathData="M47.20,45.40 Q47.20,43.20 49.09,44.32 L63.51,52.88 Q65.40,54.00 63.51,55.12 L49.09,63.68 Q47.20,64.80 47.20,62.60 Z"
+        android:strokeWidth="0.6"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="47"
+                android:startY="43"
+                android:endX="65"
+                android:endY="65">
+                <item android:offset="0" android:color="#BBFFFFFF" />
+                <item android:offset="0.5" android:color="#1AFFFFFF" />
+                <item android:offset="1" android:color="#5500F0E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp luminous outer visibility rim (strictly inside 66dp safe zone) -->
+    <path
+        android:pathData="M54,22.4A31.6,31.6 0 1,0 54,85.6A31.6,31.6 0 1,0 54,22.4Z"
+        android:strokeWidth="1.25">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="24"
+                android:endX="84"
+                android:endY="84">
+                <item android:offset="0" android:color="#D9FF3D7F" />
+                <item android:offset="0.5" android:color="#D97C3AED" />
+                <item android:offset="1" android:color="#D900F0E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top-left specular catch-light arc -->
+    <path
+        android:pathData="M24.2,43.8 A31.6,31.6 0 0,1 51.0,22.5"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="0.7"
+        android:strokeLineCap="round" />
+
 </vector>

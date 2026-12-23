@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.LoopifyLogo
+import com.example.ui.theme.bouncyGlassTouch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +80,9 @@ fun AboutScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
-                        modifier = Modifier.testTag("about_back_button")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 20.dp)
+                            .testTag("about_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -265,11 +268,11 @@ fun AboutScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Feature 8: Dual Listen Offline Bluetooth Sync (BETA)
+            // Feature 8: Dual Listen Offline Nearby Sync
             FeatureCard(
                 icon = Icons.Default.Headphones,
-                title = "8. Dual Listen (Offline Bluetooth Sync) [Beta - Under Development]",
-                description = "Listen together with a friend's phone over local Bluetooth. When the host plays, pauses, or seeks, both phones synchronize playback in real time without needing internet or mobile data. (Actively under development)."
+                title = "8. Dual Listen (Offline Together)",
+                description = "Listen together on nearby phones without Wi-Fi, hotspot setup, QR codes, or internet. Host taps Host, friends tap Join, and everyone hears the same song in sync."
             )
 
             Spacer(modifier = Modifier.height(10.dp))

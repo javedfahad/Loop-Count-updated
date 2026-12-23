@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.LoopifyLogo
+import com.example.ui.theme.bouncyGlassTouch
 import com.example.util.QRCodeHelper
 
 enum class SupportStep {
@@ -188,7 +189,9 @@ fun SupportLoopifyScreen(
                 ) {
                     TextButton(
                         onClick = { showAcceptanceDisclaimerDialog = false },
-                        modifier = Modifier.testTag("support_dialog_back_btn")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                            .testTag("support_dialog_back_btn")
                     ) {
                         Text("Back")
                     }
@@ -199,7 +202,9 @@ fun SupportLoopifyScreen(
                             currentStep = SupportStep.PAYMENT_QR
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("support_proceed_btn")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 12.dp)
+                            .testTag("support_proceed_btn")
                     ) {
                         Text("Proceed to Support", fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.width(6.dp))
@@ -230,7 +235,9 @@ fun SupportLoopifyScreen(
                                 onBack()
                             }
                         },
-                        modifier = Modifier.testTag("support_top_back_btn")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 20.dp)
+                            .testTag("support_top_back_btn")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -383,6 +390,7 @@ private fun SupportIntroContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp)
+                    .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 14.dp)
                     .testTag("support_back_button")
             ) {
                 Text("Back", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
@@ -394,6 +402,7 @@ private fun SupportIntroContent(
                 modifier = Modifier
                     .weight(1.3f)
                     .height(52.dp)
+                    .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 14.dp)
                     .testTag("support_accept_button")
             ) {
                 Icon(

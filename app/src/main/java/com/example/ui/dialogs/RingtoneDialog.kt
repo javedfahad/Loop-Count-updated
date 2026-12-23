@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AudioTrack
+import com.example.ui.theme.bouncyGlassTouch
 import com.example.util.RingtoneHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -519,7 +520,8 @@ fun RingtoneDialog(
                 ) {
                     TextButton(
                         onClick = onDismiss,
-                        enabled = !isProcessing
+                        enabled = !isProcessing,
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                     ) {
                         Text("Cancel")
                     }
@@ -528,7 +530,9 @@ fun RingtoneDialog(
                         onClick = { applyRingtone() },
                         enabled = !isProcessing,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("confirm_set_ringtone_btn")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 14.dp)
+                            .testTag("confirm_set_ringtone_btn")
                     ) {
                         if (isProcessing) {
                             CircularProgressIndicator(

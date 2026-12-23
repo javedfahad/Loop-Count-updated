@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,12 +37,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.runAfterJiggle
 
 @Composable
 fun NavigationDrawerContent(
+    onOpenDualListen: () -> Unit,
     onNavigateToSupport: () -> Unit,
     onNavigateToAppearance: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onCheckForUpdate: () -> Unit,
     onCloseDrawer: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -89,18 +96,36 @@ fun NavigationDrawerContent(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Navigation Items - Support Tuny Music
+            // Navigation Items - Dual Listen
             DrawerNavItem(
-                icon = Icons.Default.Favorite,
-                title = "Support Tuny Music",
-                subtitle = "Keep this independent project alive",
+                icon = Icons.Default.Headphones,
+                title = "Dual Listen",
+                subtitle = "Listen together nearby",
                 iconTint = MaterialTheme.colorScheme.primary,
                 onClick = {
                     onCloseDrawer()
-                    onNavigateToSupport()
+                    onOpenDualListen()
                 },
-                testTag = "drawer_item_support"
+                testTag = "drawer_item_dual_listen"
             )
+
+            // Direct-release only items (hidden automatically when DIRECT_RELEASE = false for Play Store)
+            if (BuildConfig.DIRECT_RELEASE) {
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Navigation Items - Support Tuny Music
+                DrawerNavItem(
+                    icon = Icons.Default.Favorite,
+                    title = "Support Tuny Music",
+                    subtitle = "Keep this independent project alive",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        onCloseDrawer()
+                        onNavigateToSupport()
+                    },
+                    testTag = "drawer_item_support"
+                )
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -127,6 +152,22 @@ fun NavigationDrawerContent(
                 },
                 testTag = "drawer_item_about"
             )
+
+            if (BuildConfig.DIRECT_RELEASE) {
+                Spacer(modifier = Modifier.height(6.dp))
+
+                DrawerNavItem(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "Check for Update",
+                    subtitle = "eertlab.in • v${BuildConfig.VERSION_NAME}",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        onCloseDrawer()
+                        onCheckForUpdate()
+                    },
+                    testTag = "drawer_item_check_update"
+                )
+            }
 
             Spacer(modifier = Modifier.weight(1f))
 
@@ -159,14 +200,17 @@ private fun DrawerNavItem(
     iconTint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
     testTag: String = ""
 ) {
+    val scope = rememberCoroutineScope()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .bouncyGlassTouch(scaleDown = 0.89f, cornerRadius = 16.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = { scope.runAfterJiggle(delayMs = 150L, action = onClick) })
             .testTag(testTag),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface
+        color = GlassStyle.cardBackground(),
+        border = GlassStyle.luminousBorder(width = 1.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

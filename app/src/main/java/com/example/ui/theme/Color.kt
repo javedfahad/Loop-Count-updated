@@ -40,7 +40,8 @@ enum class ThemeAccent(
     AMBER("Golden Amber", Color(0xFFF59E0B), Color(0xFFFEF3C7)),
     TEAL("Mint Teal", Color(0xFF14B8A6), Color(0xFFCCFBF1)),
     CRIMSON("Ruby Red", Color(0xFFE11D48), Color(0xFFFFE4E6)),
-    SLATE("Graphite Slate", Color(0xFF475569), Color(0xFFE2E8F0))
+    SLATE("Graphite Slate", Color(0xFF475569), Color(0xFFE2E8F0)),
+    NONE("None", Color(0xFF94A3B8), Color(0xFFE5E7EB))
 }
 
 enum class ThemeMode(val displayName: String) {

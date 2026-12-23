@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,10 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.runAfterJiggle
 import com.example.util.toProperTitleCase
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,6 +94,7 @@ fun TrackOptionsDialog(
     var isSettingRingtone by remember { mutableStateOf(false) }
     var newFolderText by remember { mutableStateOf("") }
     var renameText by remember { mutableStateOf(track.displayTitle) }
+    val jiggleScope = rememberCoroutineScope()
 
     if (isSettingRingtone) {
         RingtoneDialog(
@@ -135,7 +142,10 @@ fun TrackOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { isCreatingFolder = false }) {
+                    TextButton(
+                        onClick = { isCreatingFolder = false },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                    ) {
                         Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -148,7 +158,8 @@ fun TrackOptionsDialog(
                                 onDismiss()
                             }
                         },
-                        enabled = newFolderText.isNotBlank()
+                        enabled = newFolderText.isNotBlank(),
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                     ) {
                         Text("Create & Add", fontWeight = FontWeight.Bold)
                     }
@@ -182,14 +193,20 @@ fun TrackOptionsDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Create New Folder Option
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = GlassStyle.cardBackground(isHighlighted = true),
+                    border = GlassStyle.luminousBorder(width = 1.dp, isHighlighted = true),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .bouncyGlassTouch(scaleDown = 0.90f, cornerRadius = 16.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { isCreatingFolder = true }
-                        .padding(vertical = 12.dp, horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = null,
@@ -202,6 +219,7 @@ fun TrackOptionsDialog(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    }
                 }
 
                 if (userFolders.isNotEmpty()) {
@@ -253,7 +271,10 @@ fun TrackOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { isPickingFolder = false }) {
+                    TextButton(
+                        onClick = { isPickingFolder = false },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                    ) {
                         Text("Cancel")
                     }
                 }
@@ -375,16 +396,22 @@ fun TrackOptionsDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = GlassStyle.floatingBarBackground(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 4.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            AnimatedGlassBackdrop(
+                modifier = Modifier.matchParentSize(),
+                intensity = 0.72f
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 // Header with compact icon badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -522,15 +549,18 @@ fun TrackOptionsDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("option_cancel"),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        onClick = { jiggleScope.runAfterJiggle { onDismiss() } },
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                            .testTag("option_cancel"),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                     ) {
                         Text("Cancel", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
             }
         }
+    }
 }
 
 @Composable
@@ -545,48 +575,79 @@ fun OptionMenuItem(
     iconTint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
     testTag: String = ""
 ) {
-    Row(
+    val isDestructive = titleColor == MaterialTheme.colorScheme.error
+    val itemScope = rememberCoroutineScope()
+    var isPendingClick by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = GlassStyle.cardBackground(),
+        border = GlassStyle.luminousBorder(width = 1.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
+            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable {
+                if (!isPendingClick) {
+                    isPendingClick = true
+                    itemScope.runAfterJiggle(delayMs = 190L) {
+                        isPendingClick = false
+                        onClick()
+                    }
+                }
+            }
+            .testTag(testTag)
     ) {
-        if (painter != null) {
-            Icon(
-                painter = painter,
-                contentDescription = title,
-                tint = iconTint,
-                modifier = Modifier.size(19.dp)
-            )
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = iconTint,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = titleColor
-            )
-            if (!subtitle.isNullOrBlank()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                        else iconTint.copy(alpha = 0.15f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (painter != null) {
+                    Icon(
+                        painter = painter,
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = titleColor
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

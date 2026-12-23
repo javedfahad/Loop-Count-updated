@@ -99,9 +99,11 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             try {
                 if (uri.scheme == "content") {
-                    val flags = incomingIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    if (flags != 0) {
-                        contentResolver.takePersistableUriPermission(uri, flags)
+                    if ((incomingIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
                     }
                 }
             } catch (e: Exception) {

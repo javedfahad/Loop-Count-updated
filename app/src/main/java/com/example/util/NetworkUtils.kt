@@ -410,27 +410,40 @@ object NetworkUtils {
      */
     fun autoEnableHotspot(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                wifiManager?.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
-                    override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
-                        super.onStarted(reservation)
-                        localOnlyHotspotReservation = reservation
-                    }
+            val requiredPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                android.Manifest.permission.NEARBY_WIFI_DEVICES
+            } else {
+                android.Manifest.permission.ACCESS_FINE_LOCATION
+            }
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                requiredPerm
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                try {
+                    val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    wifiManager?.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+                        override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                            super.onStarted(reservation)
+                            localOnlyHotspotReservation = reservation
+                        }
 
-                    override fun onStopped() {
-                        super.onStopped()
-                        localOnlyHotspotReservation = null
-                    }
+                        override fun onStopped() {
+                            super.onStopped()
+                            localOnlyHotspotReservation = null
+                        }
 
-                    override fun onFailed(reason: Int) {
-                        super.onFailed(reason)
-                        openHotspotSettings(context)
-                    }
-                }, android.os.Handler(android.os.Looper.getMainLooper()))
-                return
-            } catch (_: Exception) {
-                // Fall back to opening settings seamlessly if automatic start is restricted
+                        override fun onFailed(reason: Int) {
+                            super.onFailed(reason)
+                            openHotspotSettings(context)
+                        }
+                    }, android.os.Handler(android.os.Looper.getMainLooper()))
+                    return
+                } catch (_: SecurityException) {
+                    // Fall back to opening settings seamlessly if restricted by OS
+                } catch (_: Exception) {
+                    // Fall back to opening settings seamlessly if automatic start is restricted
+                }
             }
         }
         openHotspotSettings(context)

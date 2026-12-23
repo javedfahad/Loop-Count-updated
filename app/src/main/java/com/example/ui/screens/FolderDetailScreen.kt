@@ -34,15 +34,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -81,23 +88,34 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
 import com.example.playback.FolderLoopMode
@@ -115,6 +133,7 @@ import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
 import com.example.util.toProperTitleCase
 
@@ -191,11 +210,32 @@ fun FolderDetailScreen(
     var isMultiSelectMode by remember { mutableStateOf(false) }
     val selectedTracks = remember { mutableStateListOf<AudioTrack>() }
 
-    // Local tracks list state for instant UI reordering and sync
-    var localTracks by remember(folder.id, folder.name, folder.tracks) { mutableStateOf(folder.tracks) }
+    // Local tracks list state for instant UI reordering and sync (never resets mid-drag)
+    var localTracks by remember(folder.id, folder.name) { mutableStateOf(folder.tracks) }
+    val gridState = rememberLazyGridState()
+    val density = LocalDensity.current
+    val dragScope = rememberCoroutineScope()
 
-    LaunchedEffect(folder.id, folder.name, folder.tracks) {
-        localTracks = folder.tracks
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var didReorderDuringDrag by remember { mutableStateOf(false) }
+    var autoScrollJob by remember { mutableStateOf<Job?>(null) }
+
+    val currentLocalTracks by rememberUpdatedState(localTracks)
+    val currentOnReorder by rememberUpdatedState(onReorder)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            autoScrollJob?.cancel()
+            autoScrollJob = null
+        }
+    }
+
+    LaunchedEffect(folder.id, folder.name, folder.tracks, draggingKey) {
+        if (draggingKey == null) {
+            localTracks = folder.tracks
+        }
     }
 
     LaunchedEffect(folder.name) {
@@ -940,6 +980,19 @@ fun FolderDetailScreen(
                                     onResumeFolder?.invoke(localTracks)
                                 }
                             )
+                            if (localTracks.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Select Songs") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.SelectAll, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        isMultiSelectMode = true
+                                        selectedTracks.clear()
+                                    }
+                                )
+                            }
                             if (folder.id > 0) {
                                 DropdownMenuItem(
                                     text = { Text("Rename Folder") },
@@ -1408,8 +1461,128 @@ fun FolderDetailScreen(
                         }
                     }
                 } else {
+                    val currentGridColumns by rememberUpdatedState(gridColumns)
+
+                    fun stopAutoScroll() {
+                        autoScrollJob?.cancel()
+                        autoScrollJob = null
+                    }
+
+                    fun trySwapWithDragged(trackKey: String) {
+                        val tracks = currentLocalTracks
+                        val fromIdx = tracks.indexOfFirst { it.uri.toString() == trackKey }
+                        if (fromIdx < 0) return
+
+                        val visible = gridState.layoutInfo.visibleItemsInfo
+                        val dragInfo = visible.firstOrNull { it.key == trackKey } ?: return
+
+                        val dragCenterX = dragInfo.offset.x + dragInfo.size.width / 2f + dragOffsetX
+                        val dragCenterY = dragInfo.offset.y + dragInfo.size.height / 2f + dragOffsetY
+
+                        val targetInfo = if (currentGridColumns == 1) {
+                            // Find the crossed neighbor cleanly with center-threshold checks to prevent jitter
+                            visible.firstOrNull { info ->
+                                val keyStr = info.key as? String ?: return@firstOrNull false
+                                if (keyStr == trackKey) return@firstOrNull false
+                                val targetCenterY = info.offset.y + info.size.height / 2f
+                                val goingDown = info.offset.y > dragInfo.offset.y && dragCenterY > targetCenterY
+                                val goingUp = info.offset.y < dragInfo.offset.y && dragCenterY < targetCenterY
+                                goingDown || goingUp
+                            }
+                        } else {
+                            visible.firstOrNull { info ->
+                                val keyStr = info.key as? String ?: return@firstOrNull false
+                                if (keyStr == trackKey) return@firstOrNull false
+                                dragCenterX >= info.offset.x &&
+                                    dragCenterX <= info.offset.x + info.size.width &&
+                                    dragCenterY >= info.offset.y &&
+                                    dragCenterY <= info.offset.y + info.size.height
+                            }
+                        } ?: return
+
+                        val targetKey = targetInfo.key as? String ?: return
+                        val toIdx = tracks.indexOfFirst { it.uri.toString() == targetKey }
+                        if (toIdx != -1 && toIdx != fromIdx) {
+                            val firstIdx = gridState.firstVisibleItemIndex
+                            val firstOffset = gridState.firstVisibleItemScrollOffset
+                            val mutable = tracks.toMutableList()
+                            val moved = mutable.removeAt(fromIdx)
+                            mutable.add(toIdx, moved)
+                            dragOffsetX -= (targetInfo.offset.x - dragInfo.offset.x)
+                            dragOffsetY -= (targetInfo.offset.y - dragInfo.offset.y)
+                            localTracks = mutable
+                            didReorderDuringDrag = true
+                            // Prevent LazyGrid from anchoring the old first item key and shifting the list
+                            if (firstIdx == 0 && (fromIdx < currentGridColumns || toIdx < currentGridColumns)) {
+                                dragScope.launch {
+                                    gridState.scrollToItem(0, firstOffset)
+                                }
+                            }
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+
+                    fun updateEdgeAutoScroll(trackKey: String) {
+                        val dragInfo = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == trackKey }
+                        if (dragInfo == null) {
+                            stopAutoScroll()
+                            return
+                        }
+                        val topMargin = with(density) { 80.dp.toPx() }
+                        val bottomMargin = with(density) { 150.dp.toPx() }
+                        val dragCenterY = dragInfo.offset.y + dragInfo.size.height / 2f + dragOffsetY
+                        val vpStart = gridState.layoutInfo.viewportStartOffset + topMargin
+                        val vpEnd = gridState.layoutInfo.viewportEndOffset - bottomMargin
+
+                        val speed = when {
+                            dragCenterY < vpStart -> -((vpStart - dragCenterY) / 5f).coerceIn(4f, 24f)
+                            dragCenterY > vpEnd -> ((dragCenterY - vpEnd) / 5f).coerceIn(4f, 24f)
+                            else -> 0f
+                        }
+
+                        if (speed == 0f) {
+                            stopAutoScroll()
+                            return
+                        }
+
+                        if (autoScrollJob?.isActive != true) {
+                            autoScrollJob = dragScope.launch {
+                                while (draggingKey == trackKey) {
+                                    val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == trackKey }
+                                        ?: break
+                                    val curY = info.offset.y + info.size.height / 2f + dragOffsetY
+                                    val step = when {
+                                        curY < vpStart -> -((vpStart - curY) / 5f).coerceIn(4f, 24f)
+                                        curY > vpEnd -> ((curY - vpEnd) / 5f).coerceIn(4f, 24f)
+                                        else -> 0f
+                                    }
+                                    if (step == 0f) break
+                                    val consumed = gridState.scrollBy(step)
+                                    if (consumed == 0f) break
+                                    dragOffsetY += consumed
+                                    trySwapWithDragged(trackKey)
+                                    delay(16L)
+                                }
+                            }
+                        }
+                    }
+
+                    fun finishDrag() {
+                        stopAutoScroll()
+                        val shouldSave = didReorderDuringDrag
+                        val finalOrder = currentLocalTracks
+                        draggingKey = null
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
+                        didReorderDuringDrag = false
+                        if (shouldSave) {
+                            currentOnReorder(finalOrder)
+                        }
+                    }
+
                     // Generous bottom content padding so the bottom player never overlaps the last items!
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(gridColumns),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 140.dp),
@@ -1420,65 +1593,117 @@ fun FolderDetailScreen(
                             items = localTracks,
                             key = { _, item -> item.uri.toString() }
                         ) { index, track ->
+                            val trackKey = track.uri.toString()
                             val isCurrent = currentTrack?.uri == track.uri
                             val isSelected = selectedTracks.any { it.uri == track.uri }
+                            val isDragging = draggingKey == trackKey
+
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDragging) 1.035f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "drag_scale"
+                            )
+                            val dragElevation by animateDpAsState(
+                                targetValue = if (isDragging) 14.dp else 0.dp,
+                                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                label = "drag_elevation"
+                            )
 
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 20.dp)
-                                    .animatedGlassShimmer(enabled = isCurrent && isPlaying, cornerRadius = 20.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (isMultiSelectMode) {
-                                                if (isSelected) {
-                                                    selectedTracks.removeAll { it.uri == track.uri }
-                                                    if (selectedTracks.isEmpty()) isMultiSelectMode = false
-                                                } else {
-                                                    selectedTracks.add(track)
-                                                }
-                                            } else {
-                                                if (!isCurrent) {
-                                                    onPlayTrack(track, localTracks)
-                                                } else if (!isPlaying) {
-                                                    onPlayPause?.invoke()
-                                                }
-                                                onOpenNowPlaying?.invoke()
-                                            }
-                                        },
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            if (!isMultiSelectMode) {
-                                                isMultiSelectMode = true
-                                                selectedTracks.clear()
-                                                selectedTracks.add(track)
-                                            } else {
-                                                if (isSelected) {
-                                                    selectedTracks.removeAll { it.uri == track.uri }
-                                                    if (selectedTracks.isEmpty()) isMultiSelectMode = false
-                                                } else {
-                                                    selectedTracks.add(track)
-                                                }
-                                            }
+                                    .zIndex(if (isDragging) 10f else 0f)
+                                    .animateItem(
+                                        placementSpec = if (isDragging) null else spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                    .graphicsLayer {
+                                        translationX = if (isDragging) dragOffsetX else 0f
+                                        translationY = if (isDragging) dragOffsetY else 0f
+                                        scaleX = dragScale
+                                        scaleY = dragScale
+                                        shadowElevation = dragElevation.toPx()
+                                        shape = RoundedCornerShape(20.dp)
+                                        clip = false
+                                    }
+                                    .pointerInput(trackKey, isMultiSelectMode) {
+                                        if (!isMultiSelectMode) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    draggingKey = trackKey
+                                                    dragOffsetX = 0f
+                                                    dragOffsetY = 0f
+                                                    didReorderDuringDrag = false
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragOffsetX += dragAmount.x
+                                                    dragOffsetY += dragAmount.y
+                                                    trySwapWithDragged(trackKey)
+                                                    updateEdgeAutoScroll(trackKey)
+                                                },
+                                                onDragEnd = { finishDrag() },
+                                                onDragCancel = { finishDrag() }
+                                            )
+                                        }
+                                    }
+                                    .then(
+                                        if (!isDragging) {
+                                            Modifier.bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 20.dp)
+                                        } else {
+                                            Modifier
                                         }
                                     )
+                                    .animatedGlassShimmer(enabled = isCurrent && isPlaying && !isDragging, cornerRadius = 20.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable {
+                                        if (draggingKey != null) return@clickable
+                                        if (isMultiSelectMode) {
+                                            if (isSelected) {
+                                                selectedTracks.removeAll { it.uri == track.uri }
+                                                if (selectedTracks.isEmpty()) isMultiSelectMode = false
+                                            } else {
+                                                selectedTracks.add(track)
+                                            }
+                                        } else {
+                                            if (!isCurrent) {
+                                                onPlayTrack(track, localTracks)
+                                            } else if (!isPlaying) {
+                                                onPlayPause?.invoke()
+                                            }
+                                            onOpenNowPlaying?.invoke()
+                                        }
+                                    }
                                     .testTag("folder_track_${track.id}"),
                                 shape = RoundedCornerShape(20.dp),
-                                color = GlassStyle.cardBackground(
-                                    isSelected = isSelected,
-                                    isHighlighted = isCurrent
-                                ),
+                                color = if (isDragging) {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+                                } else {
+                                    GlassStyle.cardBackground(
+                                        isSelected = isSelected,
+                                        isHighlighted = isCurrent
+                                    )
+                                },
                                 border = GlassStyle.luminousBorder(
-                                    width = if (isSelected || isCurrent) 1.5.dp else 1.dp,
-                                    isSelected = isSelected,
+                                    width = when {
+                                        isDragging -> 2.dp
+                                        isSelected || isCurrent -> 1.5.dp
+                                        else -> 1.dp
+                                    },
+                                    isSelected = isSelected || isDragging,
                                     isHighlighted = isCurrent
                                 )
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     // In multi-select mode, show Checkbox
@@ -1502,7 +1727,7 @@ fun FolderDetailScreen(
                                         // Rank number badge (#1, #2, #3...) + Artwork thumbnail
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = if (isCurrent)
+                                            color = if (isCurrent || isDragging)
                                                 MaterialTheme.colorScheme.primary
                                             else
                                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
@@ -1512,7 +1737,7 @@ fun FolderDetailScreen(
                                                 text = "#${index + 1}",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = if (isCurrent)
+                                                color = if (isCurrent || isDragging)
                                                     MaterialTheme.colorScheme.onPrimary
                                                 else
                                                     MaterialTheme.colorScheme.primary,
@@ -1538,61 +1763,53 @@ fun FolderDetailScreen(
                                             text = track.displayTitle,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            color = if (isCurrent || isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${track.displayArtist} • ${track.formattedDuration}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
-                                    // If not in multi-select mode, show reorder & quick delete buttons
+                                    // Clean drag grip handle + remove button (replaces up/down arrows)
                                     if (!isMultiSelectMode) {
-                                        // Reorder buttons (Move Up / Move Down)
-                                        IconButton(
-                                            onClick = {
-                                                if (index > 0) {
-                                                    val mutable = localTracks.toMutableList()
-                                                    val temp = mutable[index]
-                                                    mutable[index] = mutable[index - 1]
-                                                    mutable[index - 1] = temp
-                                                    localTracks = mutable
-                                                    onReorder(mutable)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .pointerInput(trackKey) {
+                                                    detectDragGestures(
+                                                        onDragStart = {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            draggingKey = trackKey
+                                                            dragOffsetX = 0f
+                                                            dragOffsetY = 0f
+                                                            didReorderDuringDrag = false
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragOffsetX += dragAmount.x
+                                                            dragOffsetY += dragAmount.y
+                                                            trySwapWithDragged(trackKey)
+                                                            updateEdgeAutoScroll(trackKey)
+                                                        },
+                                                        onDragEnd = { finishDrag() },
+                                                        onDragCancel = { finishDrag() }
+                                                    )
                                                 }
-                                            },
-                                            enabled = index > 0,
-                                            modifier = Modifier.size(32.dp)
+                                                .testTag("drag_handle_${track.id}")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.ArrowUpward,
-                                                contentDescription = "Move up",
-                                                tint = if (index > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        IconButton(
-                                            onClick = {
-                                                if (index < localTracks.size - 1) {
-                                                    val mutable = localTracks.toMutableList()
-                                                    val temp = mutable[index]
-                                                    mutable[index] = mutable[index + 1]
-                                                    mutable[index + 1] = temp
-                                                    localTracks = mutable
-                                                    onReorder(mutable)
-                                                }
-                                            },
-                                            enabled = index < localTracks.size - 1,
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.ArrowDownward,
-                                                contentDescription = "Move down",
-                                                tint = if (index < localTracks.size - 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                                modifier = Modifier.size(18.dp)
+                                                imageVector = Icons.Default.DragIndicator,
+                                                contentDescription = "Drag to reorder",
+                                                tint = if (isDragging) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
 
@@ -1601,14 +1818,13 @@ fun FolderDetailScreen(
                                             onClick = {
                                                 localTracks = localTracks.filter { it.uri != track.uri }
                                                 onRemoveTrack(track.uri.toString())
-                                            },
-                                            modifier = Modifier.size(32.dp)
+                                            }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
                                                 contentDescription = "Remove from folder",
-                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                                modifier = Modifier.size(18.dp)
+                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
                                     }
@@ -1797,8 +2013,18 @@ private fun FolderFeatureMenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val rowScope = rememberCoroutineScope()
+    var isPendingClick by remember { mutableStateOf(false) }
     Surface(
-        onClick = onClick,
+        onClick = {
+            if (!isPendingClick) {
+                isPendingClick = true
+                rowScope.runAfterJiggle(delayMs = 190L) {
+                    isPendingClick = false
+                    onClick()
+                }
+            }
+        },
         shape = RoundedCornerShape(18.dp),
         color = GlassStyle.cardBackground(isHighlighted = isHighlighted),
         border = GlassStyle.luminousBorder(
@@ -1807,7 +2033,7 @@ private fun FolderFeatureMenuRow(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 18.dp)
+            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 18.dp)
             .animatedGlassShimmer(enabled = isHighlighted, cornerRadius = 18.dp)
     ) {
         Row(

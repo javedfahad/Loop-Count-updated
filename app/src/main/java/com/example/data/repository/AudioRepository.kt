@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import java.io.File
 
 class AudioRepository(
@@ -309,14 +310,42 @@ class AudioRepository(
         }
     }
 
+    private val deviceFolderOrderPrefs by lazy {
+        context.getSharedPreferences("tuny_device_folder_order", Context.MODE_PRIVATE)
+    }
+
+    fun saveDeviceFolderTrackOrder(folderName: String, tracks: List<AudioTrack>) {
+        val jsonArray = JSONArray()
+        tracks.forEach { jsonArray.put(it.uri.toString()) }
+        deviceFolderOrderPrefs.edit()
+            .putString(folderName, jsonArray.toString())
+            .apply()
+    }
+
+    private fun applySavedDeviceFolderOrder(folderName: String, tracks: List<AudioTrack>): List<AudioTrack> {
+        val raw = deviceFolderOrderPrefs.getString(folderName, null) ?: return tracks
+        return try {
+            val jsonArray = JSONArray(raw)
+            val orderMap = HashMap<String, Int>(jsonArray.length())
+            for (i in 0 until jsonArray.length()) {
+                orderMap[jsonArray.getString(i)] = i
+            }
+            if (orderMap.isEmpty()) return tracks
+            tracks.sortedWith(compareBy<AudioTrack> { orderMap[it.uri.toString()] ?: Int.MAX_VALUE })
+        } catch (_: Exception) {
+            tracks
+        }
+    }
+
     fun groupIntoDeviceFolders(tracks: List<AudioTrack>): List<DeviceFolder> {
         return tracks.groupBy { it.folderName }
             .map { (folderName, trackList) ->
+                val ordered = applySavedDeviceFolderOrder(folderName, trackList)
                 DeviceFolder(
                     name = folderName,
-                    path = trackList.firstOrNull()?.relativePath ?: folderName,
-                    trackCount = trackList.size,
-                    tracks = trackList
+                    path = ordered.firstOrNull()?.relativePath ?: folderName,
+                    trackCount = ordered.size,
+                    tracks = ordered
                 )
             }
             .sortedBy { it.name.lowercase() }

@@ -46,10 +46,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as LoopCountApp
     private val repository: AudioRepository = app.repository
     val playerManager: AudioPlayerManager = app.playerManager
-    val bluetoothSyncManager = app.bluetoothSyncManager
+    val dualListenManager = app.dualListenManager
 
     val playbackState: StateFlow<PlaybackState> = playerManager.state
-    val syncUiState = bluetoothSyncManager.uiState
+    val dualListenState = dualListenManager.uiState
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -471,6 +471,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateFolderTrackOrder(folderId, reorderedList)
         }
+    }
+
+    fun reorderDeviceFolderTracks(folderName: String, reorderedList: List<AudioTrack>) {
+        _uiState.update { state ->
+            val updatedDeviceFolders = state.deviceFolders.map { folder ->
+                if (folder.name == folderName) folder.copy(tracks = reorderedList) else folder
+            }
+            state.copy(deviceFolders = updatedDeviceFolders)
+        }
+        repository.saveDeviceFolderTrackOrder(folderName, reorderedList)
     }
 
     // --- Play Folder with optional timer and optional shuffle ---

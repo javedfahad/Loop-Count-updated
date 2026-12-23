@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -103,6 +104,8 @@ import com.example.ui.theme.bouncyGlassTouch
 fun NowPlayingScreen(
     playbackState: PlaybackState,
     playerManager: AudioPlayerManager,
+    isDualListenConnected: Boolean = false,
+    onOpenDualListen: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler {
@@ -185,9 +188,11 @@ fun NowPlayingScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // 1. Clean Top Bar with glass back button and NOW PLAYING badge
+            // 1. Clean Top Bar with glass back button, NOW PLAYING badge, and Dual Listen button
             TopBar(
                 onBack = onBack,
+                isDualListenConnected = isDualListenConnected,
+                onOpenDualListen = onOpenDualListen,
                 scale = scale,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -507,6 +512,8 @@ fun NowPlayingScreen(
 @Composable
 private fun TopBar(
     onBack: () -> Unit,
+    isDualListenConnected: Boolean,
+    onOpenDualListen: () -> Unit,
     scale: Float,
     modifier: Modifier = Modifier
 ) {
@@ -562,7 +569,28 @@ private fun TopBar(
             }
         }
 
-        Spacer(modifier = Modifier.size(btnSize))
+        IconButton(
+            onClick = onOpenDualListen,
+            modifier = Modifier.testTag("now_playing_dual_listen_btn")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = CircleShape,
+                    color = GlassStyle.cardBackground(),
+                    border = GlassStyle.luminousBorder(width = 1.dp, isHighlighted = isDualListenConnected),
+                    modifier = Modifier.size(btnSize)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Headphones,
+                            contentDescription = "Dual Listen",
+                            tint = if (isDualListenConnected) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size((20.dp * scale).coerceIn(18.dp, 22.dp))
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

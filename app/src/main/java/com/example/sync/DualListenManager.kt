@@ -1,0 +1,1313 @@
+package com.example.sync
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
+import com.example.model.AudioTrack
+import com.example.playback.AudioPlayerManager
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.ConnectionInfo
+import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionsClient
+import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
+import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
+import com.google.android.gms.nearby.connection.DiscoveryOptions
+import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
+import com.google.android.gms.nearby.connection.Payload
+import com.google.android.gms.nearby.connection.PayloadCallback
+import com.google.android.gms.nearby.connection.PayloadTransferUpdate
+import com.google.android.gms.nearby.connection.Strategy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Offline Dual Listen powered by Google Nearby Connections (P2P_STAR).
+ *
+ * Host taps Host -> shows QR code & advertises nearby automatically.
+ * Listener taps Join or Scan QR -> connects directly over Nearby Connections
+ * with no hotspot switch, no Wi-Fi Settings, and no internet needed.
+ */
+class DualListenManager(
+    private val context: Context,
+    private val playerManager: AudioPlayerManager
+) {
+    companion object {
+        private const val TAG = "DualListen"
+        const val SERVICE_ID = "com.aistudio.tunymusic.kxmptz.DUAL_LISTEN_V2"
+        private val STRATEGY = Strategy.P2P_STAR
+        private const val CACHE_DIR_NAME = "dual_listen"
+
+        fun requiredPermissions(): Array<String> = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+            else -> arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+        }
+
+        fun hasRequiredPermissions(context: Context): Boolean {
+            return requiredPermissions().all { perm ->
+                ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+    }
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val connectionsClient: ConnectionsClient by lazy {
+        Nearby.getConnectionsClient(appContext)
+    }
+
+    private val _uiState = MutableStateFlow(
+        DualListenUiState(deviceName = buildDeviceName())
+    )
+    val uiState: StateFlow<DualListenUiState> = _uiState.asStateFlow()
+
+    private val clockEstimator = ClockSyncEstimator()
+    private val seqGuard = TrackSequenceGuard()
+    private val pingCounter = AtomicLong(0L)
+
+    // Host tracking
+    private var hostCurrentTrack: AudioTrack? = null
+    private var hostCurrentSeq: Long = 0L
+    private var hostHeartbeatJob: Job? = null
+    private val openHostPfds = ConcurrentHashMap<Long, ParcelFileDescriptor>()
+    private val pendingHostFileEndpoints = ConcurrentHashMap<Long, MutableSet<String>>()
+
+    // Listener tracking
+    private var connectedHostEndpointId: String? = null
+    private var listenerPingJob: Job? = null
+    private val pendingMetaByPayloadId = ConcurrentHashMap<Long, SyncMessage.TrackMeta>()
+    private val completedFileByPayloadId = ConcurrentHashMap<Long, Payload>()
+    private val completedFileIds = ConcurrentHashMap.newKeySet<Long>()
+    private var activeMeta: SyncMessage.TrackMeta? = null
+    private var activeLocalAudioFile: File? = null
+    private var lastPlaybackUpdate: SyncMessage.PlaybackUpdate? = null
+    private var isLocalStreamPrepared: Boolean = false
+    private var targetHostEndpointOnConnect: String? = null
+
+    private val dualListenCacheDir: File
+        get() = File(appContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
+
+    init {
+        // Hook playback events from the host's AudioPlayerManager
+        playerManager.onSyncEvent = { event, positionMs, track ->
+            handleLocalPlayerEvent(event, positionMs, track)
+        }
+        // Clean stale temp files from any prior interrupted session
+        scope.launch(Dispatchers.IO) { clearCacheFiles() }
+    }
+
+    private fun buildDeviceName(): String {
+        val model = Build.MODEL?.trim().orEmpty()
+        return DualListenPolicy.trimPeerName(
+            if (model.isNotBlank()) model else "Android Phone"
+        )
+    }
+
+    private var activeSessionCode: String = ""
+    private var pendingQrTargetCode: String? = null
+    private var pendingQrTargetName: String? = null
+
+    private fun isPlayServicesReady(): Boolean {
+        val code = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext)
+        return code == ConnectionResult.SUCCESS
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Actions
+    // -------------------------------------------------------------------------
+
+    fun reportPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                errorMessage = "Please allow Nearby access so phones can find each other."
+            )
+        }
+    }
+
+    private enum class RadioState {
+        READY,
+        NO_BLUETOOTH_HARDWARE,
+        BLUETOOTH_OFF,
+        WIFI_OFF
+    }
+
+    private fun checkRadioState(): RadioState {
+        val btAdapter = try {
+            val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            btManager?.adapter
+        } catch (_: Exception) {
+            null
+        } ?: return RadioState.NO_BLUETOOTH_HARDWARE
+
+        val isBtEnabled = try {
+            btAdapter.isEnabled
+        } catch (_: SecurityException) {
+            // Permission checked separately; don't block if OEM restricts reading state
+            true
+        }
+        if (!isBtEnabled) return RadioState.BLUETOOTH_OFF
+
+        val isWifiEnabled = try {
+            val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            wifiManager?.isWifiEnabled ?: true
+        } catch (_: Exception) {
+            true
+        }
+        if (!isWifiEnabled) return RadioState.WIFI_OFF
+
+        return RadioState.READY
+    }
+
+    private fun radioErrorMessage(state: RadioState): String = when (state) {
+        RadioState.NO_BLUETOOTH_HARDWARE ->
+            "Bluetooth isn't available on this device. Dual Listen works on real phones with Bluetooth & Wi-Fi."
+        RadioState.BLUETOOTH_OFF ->
+            "Please turn on Bluetooth & Wi-Fi to connect nearby."
+        RadioState.WIFI_OFF ->
+            "Please turn on Wi-Fi & Bluetooth to connect nearby."
+        RadioState.READY ->
+            "Please turn on Bluetooth & Wi-Fi to connect nearby."
+    }
+
+    private fun failRadioUnavailable(state: RadioState) {
+        hostHeartbeatJob?.cancel()
+        hostHeartbeatJob = null
+        _uiState.update {
+            it.copy(
+                status = DualListenStatus.ERROR,
+                errorMessage = radioErrorMessage(state)
+            )
+        }
+    }
+
+    fun startHosting() {
+        if (!hasRequiredPermissions(appContext)) {
+            reportPermissionDenied()
+            return
+        }
+        if (!isPlayServicesReady()) {
+            _uiState.update {
+                it.copy(
+                    status = DualListenStatus.ERROR,
+                    errorMessage = "Google Play Services is needed to connect nearby."
+                )
+            }
+            return
+        }
+        val radioState = checkRadioState()
+        if (radioState != RadioState.READY) {
+            Log.w(TAG, "startHosting skipped: radio state=$radioState")
+            failRadioUnavailable(radioState)
+            return
+        }
+
+        stopAllInternal(keepError = false)
+        val deviceName = buildDeviceName()
+        val sessionCode = QrPairingCodec.generateSessionCode(5)
+        activeSessionCode = sessionCode
+        val qrPayload = QrPairingCodec.encodeQrPayload(deviceName, sessionCode)
+
+        seqGuard.reset()
+        hostCurrentSeq = 0L
+        hostCurrentTrack = playerManager.state.value.currentTrack
+
+        _uiState.value = DualListenUiState(
+            role = DualListenRole.HOST,
+            status = DualListenStatus.HOSTING,
+            deviceName = deviceName,
+            sessionCode = sessionCode,
+            qrPayload = qrPayload,
+            currentTrackTitle = hostCurrentTrack?.displayTitle,
+            currentTrackArtist = hostCurrentTrack?.displayArtist,
+            isHostPlaying = playerManager.state.value.isPlaying
+        )
+
+        val advertisedName = QrPairingCodec.formatHostAdvertisedName(deviceName, sessionCode)
+        attemptStartAdvertising(advertisedName, sessionCode, allowRetry = true)
+        startHostHeartbeat()
+    }
+
+    private fun attemptStartAdvertising(
+        advertisedName: String,
+        sessionCode: String,
+        allowRetry: Boolean
+    ) {
+        val options = AdvertisingOptions.Builder()
+            .setStrategy(STRATEGY)
+            .build()
+
+        connectionsClient.startAdvertising(
+            advertisedName,
+            SERVICE_ID,
+            connectionLifecycleCallback,
+            options
+        ).addOnFailureListener { e ->
+            // Ignore stale callbacks from a cancelled session
+            if (activeSessionCode != sessionCode || _uiState.value.role != DualListenRole.HOST) {
+                return@addOnFailureListener
+            }
+            val statusCode = (e as? ApiException)?.statusCode
+            if (statusCode == ConnectionsStatusCodes.STATUS_RADIO_ERROR && allowRetry && checkRadioState() == RadioState.READY) {
+                Log.w(TAG, "startAdvertising hit transient radio error (8007); retrying once")
+                scope.launch {
+                    delay(300L)
+                    if (activeSessionCode == sessionCode && _uiState.value.role == DualListenRole.HOST) {
+                        attemptStartAdvertising(advertisedName, sessionCode, allowRetry = false)
+                    }
+                }
+                return@addOnFailureListener
+            }
+
+            hostHeartbeatJob?.cancel()
+            hostHeartbeatJob = null
+            if (statusCode == ConnectionsStatusCodes.STATUS_RADIO_ERROR) {
+                Log.w(TAG, "startAdvertising unavailable: radio off or unsupported (8007)")
+            } else {
+                Log.w(TAG, "startAdvertising failed: ${e.message}")
+            }
+            _uiState.update {
+                it.copy(
+                    status = DualListenStatus.ERROR,
+                    errorMessage = friendlyError(e, "Could not start hosting. Check Bluetooth & Wi-Fi.")
+                )
+            }
+        }
+    }
+
+    fun startScanning() {
+        if (!hasRequiredPermissions(appContext)) {
+            reportPermissionDenied()
+            return
+        }
+        if (!isPlayServicesReady()) {
+            _uiState.update {
+                it.copy(
+                    status = DualListenStatus.ERROR,
+                    errorMessage = "Google Play Services is needed to connect nearby."
+                )
+            }
+            return
+        }
+        val radioState = checkRadioState()
+        if (radioState != RadioState.READY) {
+            Log.w(TAG, "startScanning skipped: radio state=$radioState")
+            failRadioUnavailable(radioState)
+            return
+        }
+
+        stopAllInternal(keepError = false)
+        val deviceName = buildDeviceName()
+        clockEstimator.reset()
+        seqGuard.reset()
+
+        _uiState.value = DualListenUiState(
+            role = DualListenRole.LISTENER,
+            status = DualListenStatus.SCANNING,
+            deviceName = deviceName
+        )
+
+        attemptStartDiscovery(allowRetry = true)
+    }
+
+    private fun attemptStartDiscovery(allowRetry: Boolean) {
+        val options = DiscoveryOptions.Builder()
+            .setStrategy(STRATEGY)
+            .build()
+
+        connectionsClient.startDiscovery(
+            SERVICE_ID,
+            discoveryCallback,
+            options
+        ).addOnFailureListener { e ->
+            if (_uiState.value.role != DualListenRole.LISTENER) {
+                return@addOnFailureListener
+            }
+            val statusCode = (e as? ApiException)?.statusCode
+            if (statusCode == ConnectionsStatusCodes.STATUS_RADIO_ERROR && allowRetry && checkRadioState() == RadioState.READY) {
+                Log.w(TAG, "startDiscovery hit transient radio error (8007); retrying once")
+                scope.launch {
+                    delay(300L)
+                    if (_uiState.value.role == DualListenRole.LISTENER) {
+                        attemptStartDiscovery(allowRetry = false)
+                    }
+                }
+                return@addOnFailureListener
+            }
+
+            if (statusCode == ConnectionsStatusCodes.STATUS_RADIO_ERROR) {
+                Log.w(TAG, "startDiscovery unavailable: radio off or unsupported (8007)")
+            } else {
+                Log.w(TAG, "startDiscovery failed: ${e.message}")
+            }
+            _uiState.update {
+                it.copy(
+                    status = DualListenStatus.ERROR,
+                    errorMessage = friendlyError(e, "Could not search nearby. Check Bluetooth & Wi-Fi.")
+                )
+            }
+        }
+    }
+
+    /**
+     * Scans a Host's Dual Listen QR code and automatically finds + connects directly
+     * to that host over Nearby Connections without manual hotspot or Wi-Fi setup.
+     */
+    fun joinByQrCode(rawQr: String): Boolean {
+        val parsed = QrPairingCodec.decodeQrPayload(rawQr)
+        if (parsed == null) {
+            _uiState.update {
+                it.copy(errorMessage = "That QR code isn't from Tuny Music Dual Listen.")
+            }
+            return false
+        }
+        if (!hasRequiredPermissions(appContext)) {
+            reportPermissionDenied()
+            return false
+        }
+        if (!isPlayServicesReady()) {
+            _uiState.update {
+                it.copy(errorMessage = "Google Play Services is needed to connect nearby.")
+            }
+            return false
+        }
+
+        pendingQrTargetCode = parsed.sessionCode
+        pendingQrTargetName = parsed.hostName
+
+        // If already scanning and the host is already discovered, connect immediately!
+        val currentState = _uiState.value
+        val existingMatch = currentState.discoveredHosts.find {
+            it.sessionCode.equals(parsed.sessionCode, ignoreCase = true)
+        }
+        if (currentState.role == DualListenRole.LISTENER && existingMatch != null) {
+            _uiState.update {
+                it.copy(
+                    targetQrCode = parsed.sessionCode,
+                    hostName = parsed.hostName,
+                    errorMessage = null
+                )
+            }
+            connectToHost(existingMatch, qrSessionCode = parsed.sessionCode)
+            return true
+        }
+
+        // Start fresh discovery filtered to auto-connect on matching QR code
+        val needStartDiscovery = currentState.role != DualListenRole.LISTENER ||
+            currentState.status != DualListenStatus.SCANNING
+        if (needStartDiscovery) {
+            val radioState = checkRadioState()
+            if (radioState != RadioState.READY) {
+                Log.w(TAG, "joinByQrCode skipped: radio state=$radioState")
+                failRadioUnavailable(radioState)
+                return false
+            }
+            stopAllInternal(keepError = false)
+            pendingQrTargetCode = parsed.sessionCode
+            pendingQrTargetName = parsed.hostName
+            clockEstimator.reset()
+            seqGuard.reset()
+            _uiState.value = DualListenUiState(
+                role = DualListenRole.LISTENER,
+                status = DualListenStatus.SCANNING,
+                deviceName = buildDeviceName(),
+                hostName = parsed.hostName,
+                targetQrCode = parsed.sessionCode
+            )
+            attemptStartDiscovery(allowRetry = true)
+        } else {
+            _uiState.update {
+                it.copy(
+                    targetQrCode = parsed.sessionCode,
+                    hostName = parsed.hostName,
+                    errorMessage = null
+                )
+            }
+        }
+        return true
+    }
+
+    fun connectToHost(peer: NearbyPeer, qrSessionCode: String? = null) {
+        if (_uiState.value.role != DualListenRole.LISTENER) return
+        targetHostEndpointOnConnect = peer.endpointId
+        val matchedCode = qrSessionCode ?: pendingQrTargetCode?.takeIf {
+            it.equals(peer.sessionCode, ignoreCase = true)
+        }
+        _uiState.update {
+            it.copy(
+                status = DualListenStatus.CONNECTING,
+                hostName = peer.name,
+                errorMessage = null
+            )
+        }
+        connectionsClient.stopDiscovery()
+        val requestName = QrPairingCodec.formatListenerRequestName(
+            _uiState.value.deviceName.ifBlank { buildDeviceName() },
+            matchedCode
+        )
+        connectionsClient.requestConnection(
+            requestName,
+            peer.endpointId,
+            connectionLifecycleCallback
+        ).addOnFailureListener { e ->
+            Log.e(TAG, "requestConnection failed", e)
+            targetHostEndpointOnConnect = null
+            _uiState.update {
+                it.copy(
+                    status = DualListenStatus.SCANNING,
+                    hostName = "",
+                    targetQrCode = null,
+                    errorMessage = friendlyError(e, "Could not connect to ${peer.name}. Try again.")
+                )
+            }
+            // Resume scanning automatically
+            val options = DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
+            connectionsClient.startDiscovery(SERVICE_ID, discoveryCallback, options)
+        }
+    }
+
+    fun acceptPendingRequest(endpointId: String) {
+        val state = _uiState.value
+        if (state.role != DualListenRole.HOST) return
+        if (!DualListenPolicy.canAcceptListener(state.connectedListeners.size)) {
+            declinePendingRequest(endpointId)
+            _uiState.update { it.copy(errorMessage = "Max 6 listeners reached") }
+            return
+        }
+        connectionsClient.acceptConnection(endpointId, payloadCallback)
+            .addOnFailureListener { e ->
+                Log.e(TAG, "acceptConnection failed", e)
+                removePendingRequest(endpointId)
+            }
+    }
+
+    fun declinePendingRequest(endpointId: String) {
+        connectionsClient.rejectConnection(endpointId)
+        removePendingRequest(endpointId)
+    }
+
+    fun kickListener(endpointId: String) {
+        if (_uiState.value.role != DualListenRole.HOST) return
+        sendMessage(endpointId, SyncMessage.Kick("Removed by host"))
+        scope.launch {
+            delay(150L)
+            connectionsClient.disconnectFromEndpoint(endpointId)
+            onEndpointDisconnected(endpointId)
+        }
+    }
+
+    fun stop() {
+        val wasListener = _uiState.value.role == DualListenRole.LISTENER
+        stopAllInternal(keepError = false)
+        if (wasListener && playerManager.state.value.isDualListenStream) {
+            playerManager.stop()
+        }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Nearby Discovery & Lifecycle Callbacks
+    // -------------------------------------------------------------------------
+
+    private val discoveryCallback = object : EndpointDiscoveryCallback() {
+        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+            if (_uiState.value.role != DualListenRole.LISTENER) return
+            val (displayName, sessionCode) = QrPairingCodec.parseHostAdvertisedName(info.endpointName)
+            val peer = NearbyPeer(endpointId, displayName, sessionCode)
+            _uiState.update { state ->
+                val updated = state.discoveredHosts
+                    .filterNot { it.endpointId == endpointId } + peer
+                state.copy(discoveredHosts = updated)
+            }
+            // Direct QR auto-connect: immediately link if this host matches the scanned QR code!
+            val targetCode = pendingQrTargetCode
+            if (!targetCode.isNullOrBlank() &&
+                _uiState.value.status == DualListenStatus.SCANNING &&
+                sessionCode.equals(targetCode, ignoreCase = true)
+            ) {
+                connectToHost(peer, qrSessionCode = targetCode)
+            }
+        }
+
+        override fun onEndpointLost(endpointId: String) {
+            _uiState.update { state ->
+                state.copy(discoveredHosts = state.discoveredHosts.filterNot { it.endpointId == endpointId })
+            }
+        }
+    }
+
+    private val connectionLifecycleCallback = object : ConnectionLifecycleCallback() {
+        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            val state = _uiState.value
+
+            if (state.role == DualListenRole.HOST) {
+                val (listenerName, qrCodeFromListener) = QrPairingCodec.parseListenerRequestName(info.endpointName)
+                if (!DualListenPolicy.canAcceptListener(state.connectedListeners.size)) {
+                    connectionsClient.rejectConnection(endpointId)
+                    return
+                }
+                val req = PendingRequest(
+                    endpointId = endpointId,
+                    name = listenerName,
+                    authDigits = info.authenticationDigits
+                )
+                _uiState.update { s ->
+                    val list = s.pendingRequests.filterNot { it.endpointId == endpointId } + req
+                    s.copy(pendingRequests = list, errorMessage = null)
+                }
+                // Auto-accept when listener scanned this host's exact QR code!
+                if (!qrCodeFromListener.isNullOrBlank() &&
+                    qrCodeFromListener.equals(activeSessionCode, ignoreCase = true)
+                ) {
+                    connectionsClient.acceptConnection(endpointId, payloadCallback)
+                        .addOnFailureListener { e ->
+                            Log.e(TAG, "Auto-accept QR connection failed", e)
+                            removePendingRequest(endpointId)
+                        }
+                }
+            } else if (state.role == DualListenRole.LISTENER) {
+                val (hostDisplayName, _) = QrPairingCodec.parseHostAdvertisedName(info.endpointName)
+                _uiState.update {
+                    it.copy(
+                        status = DualListenStatus.WAITING_APPROVAL,
+                        hostName = hostDisplayName,
+                        errorMessage = null
+                    )
+                }
+                connectionsClient.acceptConnection(endpointId, payloadCallback)
+                    .addOnFailureListener { e ->
+                        Log.e(TAG, "Listener acceptConnection failed", e)
+                        _uiState.update {
+                            it.copy(
+                                status = DualListenStatus.SCANNING,
+                                hostName = "",
+                                targetQrCode = null,
+                                errorMessage = friendlyError(e, "Connection failed. Please try again.")
+                            )
+                        }
+                    }
+            } else {
+                connectionsClient.rejectConnection(endpointId)
+            }
+        }
+
+        override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
+            val state = _uiState.value
+            val statusCode = resolution.status.statusCode
+
+            if (statusCode == ConnectionsStatusCodes.STATUS_OK) {
+                if (state.role == DualListenRole.HOST) {
+                    val req = state.pendingRequests.find { it.endpointId == endpointId }
+                    val name = req?.name ?: "Friend"
+                    _uiState.update { s ->
+                        val updatedPending = s.pendingRequests.filterNot { it.endpointId == endpointId }
+                        val updatedListeners = s.connectedListeners.filterNot { it.endpointId == endpointId } +
+                            ConnectedListener(endpointId, name)
+                        s.copy(
+                            status = DualListenStatus.CONNECTED,
+                            pendingRequests = updatedPending,
+                            connectedListeners = updatedListeners,
+                            errorMessage = null
+                        )
+                    }
+                    // Immediately push current song to the newly joined listener!
+                    sendCurrentTrackToEndpoint(endpointId)
+                } else if (state.role == DualListenRole.LISTENER) {
+                    connectedHostEndpointId = endpointId
+                    targetHostEndpointOnConnect = null
+                    _uiState.update {
+                        it.copy(
+                            status = DualListenStatus.CONNECTED,
+                            errorMessage = null
+                        )
+                    }
+                    startListenerPingLoop()
+                }
+            } else {
+                val msg = when (statusCode) {
+                    ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED -> "Declined"
+                    else -> "Couldn't connect"
+                }
+                if (state.role == DualListenRole.HOST) {
+                    removePendingRequest(endpointId)
+                } else if (state.role == DualListenRole.LISTENER) {
+                    targetHostEndpointOnConnect = null
+                    _uiState.update {
+                        it.copy(
+                            status = DualListenStatus.SCANNING,
+                            hostName = "",
+                            errorMessage = msg
+                        )
+                    }
+                    val options = DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
+                    connectionsClient.startDiscovery(SERVICE_ID, discoveryCallback, options)
+                }
+            }
+        }
+
+        override fun onDisconnected(endpointId: String) {
+            onEndpointDisconnected(endpointId)
+        }
+    }
+
+    private val payloadCallback = object : PayloadCallback() {
+        override fun onPayloadReceived(endpointId: String, payload: Payload) {
+            when (payload.type) {
+                Payload.Type.BYTES -> {
+                    val bytes = payload.asBytes() ?: return
+                    val msg = DualListenCodec.decode(bytes) ?: return
+                    handleIncomingMessage(endpointId, msg)
+                }
+                Payload.Type.FILE -> {
+                    if (_uiState.value.role == DualListenRole.LISTENER) {
+                        // Track incoming file; transfer completes in onPayloadTransferUpdate
+                        completedFileByPayloadId[payload.id] = payload
+                    }
+                }
+            }
+        }
+
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
+            val state = _uiState.value
+
+            // Close host's ParcelFileDescriptor only after ALL recipient listeners finish
+            if (state.role == DualListenRole.HOST && update.status != PayloadTransferUpdate.Status.IN_PROGRESS) {
+                val remaining = pendingHostFileEndpoints[update.payloadId]
+                val shouldClose = if (remaining != null) {
+                    synchronized(remaining) {
+                        remaining.remove(endpointId)
+                        remaining.isEmpty()
+                    }
+                } else true
+                if (shouldClose) {
+                    pendingHostFileEndpoints.remove(update.payloadId)
+                    openHostPfds.remove(update.payloadId)?.let { pfd ->
+                        try { pfd.close() } catch (_: Exception) {}
+                    }
+                }
+                return
+            }
+
+            if (state.role != DualListenRole.LISTENER) return
+
+            val meta = pendingMetaByPayloadId[update.payloadId]
+            when (update.status) {
+                PayloadTransferUpdate.Status.IN_PROGRESS -> {
+                    if (meta != null && seqGuard.isCurrent(meta.trackSeq) && update.totalBytes > 0) {
+                        val frac = (update.bytesTransferred.toFloat() / update.totalBytes.toFloat()).coerceIn(0f, 1f)
+                        _uiState.update { it.copy(transferProgress = frac) }
+                    }
+                }
+                PayloadTransferUpdate.Status.SUCCESS -> {
+                    completedFileIds.add(update.payloadId)
+                    val filePayload = completedFileByPayloadId[update.payloadId]
+                    if (filePayload != null && meta != null) {
+                        completedFileByPayloadId.remove(update.payloadId)
+                        completedFileIds.remove(update.payloadId)
+                        pendingMetaByPayloadId.remove(update.payloadId)
+                        handleReceivedAudioFile(meta, filePayload)
+                    }
+                }
+                PayloadTransferUpdate.Status.FAILURE,
+                PayloadTransferUpdate.Status.CANCELED -> {
+                    completedFileIds.remove(update.payloadId)
+                    pendingMetaByPayloadId.remove(update.payloadId)
+                    completedFileByPayloadId.remove(update.payloadId)?.asFile()?.asJavaFile()?.delete()
+                    if (meta != null && seqGuard.isCurrent(meta.trackSeq)) {
+                        _uiState.update { it.copy(transferProgress = null) }
+                    }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Host Playback Broadcasting
+    // -------------------------------------------------------------------------
+
+    private fun handleLocalPlayerEvent(event: String, positionMs: Long, track: AudioTrack?) {
+        val state = _uiState.value
+        if (state.role != DualListenRole.HOST) return
+
+        when (event) {
+            "TRACK" -> {
+                if (track == null || track.id < 0L) return
+                hostCurrentTrack = track
+                hostCurrentSeq = seqGuard.nextHostSeq()
+                _uiState.update {
+                    it.copy(
+                        currentTrackTitle = track.displayTitle,
+                        currentTrackArtist = track.displayArtist,
+                        isHostPlaying = true,
+                        connectedListeners = it.connectedListeners.map { l -> l.copy(isReady = false) }
+                    )
+                }
+                val endpoints = state.connectedListeners.map { it.endpointId }
+                if (endpoints.isNotEmpty()) {
+                    broadcastTrackToEndpoints(endpoints, track, hostCurrentSeq, positionMs, isPlaying = true)
+                }
+            }
+            "PLAY" -> {
+                val t = track ?: hostCurrentTrack
+                val trackChanged = t != null && t.id >= 0L && (t.uri != hostCurrentTrack?.uri || hostCurrentSeq == 0L)
+                _uiState.update {
+                    it.copy(
+                        currentTrackTitle = t?.displayTitle ?: it.currentTrackTitle,
+                        currentTrackArtist = t?.displayArtist ?: it.currentTrackArtist,
+                        isHostPlaying = true
+                    )
+                }
+                if (trackChanged && t != null) {
+                    hostCurrentTrack = t
+                    hostCurrentSeq = seqGuard.nextHostSeq()
+                    broadcastTrackToEndpoints(
+                        state.connectedListeners.map { it.endpointId },
+                        t,
+                        hostCurrentSeq,
+                        positionMs,
+                        isPlaying = true
+                    )
+                } else if (hostCurrentSeq > 0L) {
+                    broadcastPlaybackUpdate(DualListenCodec.ACTION_PLAY, positionMs, isPlaying = true)
+                }
+            }
+            "PAUSE" -> {
+                _uiState.update { it.copy(isHostPlaying = false) }
+                if (hostCurrentSeq > 0L) {
+                    broadcastPlaybackUpdate(DualListenCodec.ACTION_PAUSE, positionMs, isPlaying = false)
+                }
+            }
+            "SEEK" -> {
+                if (hostCurrentSeq > 0L) {
+                    broadcastPlaybackUpdate(
+                        DualListenCodec.ACTION_SEEK,
+                        positionMs,
+                        isPlaying = playerManager.state.value.isPlaying
+                    )
+                }
+            }
+            "STOP" -> {
+                _uiState.update { it.copy(isHostPlaying = false) }
+                if (hostCurrentSeq > 0L) {
+                    broadcastPlaybackUpdate(DualListenCodec.ACTION_STOP, 0L, isPlaying = false)
+                }
+            }
+        }
+    }
+
+    private fun sendCurrentTrackToEndpoint(endpointId: String) {
+        val ps = playerManager.state.value
+        val track = ps.currentTrack ?: hostCurrentTrack ?: return
+        if (track.id < 0L) return
+        if (hostCurrentTrack?.uri != track.uri || hostCurrentSeq == 0L) {
+            hostCurrentTrack = track
+            hostCurrentSeq = seqGuard.nextHostSeq()
+        }
+        _uiState.update {
+            it.copy(
+                currentTrackTitle = track.displayTitle,
+                currentTrackArtist = track.displayArtist,
+                isHostPlaying = ps.isPlaying
+            )
+        }
+        broadcastTrackToEndpoints(listOf(endpointId), track, hostCurrentSeq, ps.currentPositionMs, ps.isPlaying)
+    }
+
+    private fun broadcastTrackToEndpoints(
+        endpoints: List<String>,
+        track: AudioTrack,
+        seq: Long,
+        positionMs: Long,
+        isPlaying: Boolean
+    ) {
+        if (endpoints.isEmpty()) return
+        val speed = playerManager.state.value.playbackSpeed
+        scope.launch(Dispatchers.IO) {
+            try {
+                val pfd = appContext.contentResolver.openFileDescriptor(track.uri, "r") ?: return@launch
+                val filePayload = Payload.fromFile(pfd)
+                openHostPfds[filePayload.id] = pfd
+                pendingHostFileEndpoints[filePayload.id] = ConcurrentHashMap.newKeySet<String>().apply {
+                    addAll(endpoints)
+                }
+
+                val fileSize = pfd.statSize.coerceAtLeast(0L)
+                val ext = resolveExtension(track.uri)
+                val meta = SyncMessage.TrackMeta(
+                    trackSeq = seq,
+                    title = track.displayTitle,
+                    artist = track.displayArtist,
+                    durationMs = track.durationMs,
+                    fileExt = ext,
+                    fileSize = fileSize,
+                    filePayloadId = filePayload.id,
+                    positionMs = positionMs,
+                    isPlaying = isPlaying,
+                    speed = speed,
+                    sentAtHostMs = System.currentTimeMillis()
+                )
+                val metaPayload = Payload.fromBytes(DualListenCodec.encode(meta))
+
+                // Send metadata first so listeners know the exact trackSeq & payload ID
+                connectionsClient.sendPayload(endpoints, metaPayload)
+                connectionsClient.sendPayload(endpoints, filePayload)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed sending track to listeners", e)
+            }
+        }
+    }
+
+    private fun broadcastPlaybackUpdate(action: String, positionMs: Long, isPlaying: Boolean) {
+        val endpoints = _uiState.value.connectedListeners.map { it.endpointId }
+        if (endpoints.isEmpty()) return
+        val msg = SyncMessage.PlaybackUpdate(
+            trackSeq = hostCurrentSeq,
+            action = action,
+            positionMs = positionMs,
+            isPlaying = isPlaying,
+            speed = playerManager.state.value.playbackSpeed,
+            sentAtHostMs = System.currentTimeMillis()
+        )
+        connectionsClient.sendPayload(endpoints, Payload.fromBytes(DualListenCodec.encode(msg)))
+    }
+
+    private fun startHostHeartbeat() {
+        hostHeartbeatJob?.cancel()
+        hostHeartbeatJob = scope.launch {
+            while (isActive && _uiState.value.role == DualListenRole.HOST) {
+                delay(2000L)
+                val ps = playerManager.state.value
+                val readyEndpoints = _uiState.value.connectedListeners
+                    .filter { it.isReady }
+                    .map { it.endpointId }
+                if (readyEndpoints.isNotEmpty() && hostCurrentSeq > 0L) {
+                    val action = if (ps.isPlaying) DualListenCodec.ACTION_PLAY else DualListenCodec.ACTION_PAUSE
+                    val msg = SyncMessage.PlaybackUpdate(
+                        trackSeq = hostCurrentSeq,
+                        action = action,
+                        positionMs = ps.currentPositionMs,
+                        isPlaying = ps.isPlaying,
+                        speed = ps.playbackSpeed,
+                        sentAtHostMs = System.currentTimeMillis()
+                    )
+                    connectionsClient.sendPayload(
+                        readyEndpoints,
+                        Payload.fromBytes(DualListenCodec.encode(msg))
+                    )
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Incoming Message Handling
+    // -------------------------------------------------------------------------
+
+    private fun handleIncomingMessage(endpointId: String, msg: SyncMessage) {
+        when (msg) {
+            is SyncMessage.Ping -> {
+                if (_uiState.value.role == DualListenRole.HOST) {
+                    sendMessage(
+                        endpointId,
+                        SyncMessage.Pong(
+                            pingId = msg.pingId,
+                            clientSentMs = msg.clientSentMs,
+                            hostReceivedMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            is SyncMessage.Pong -> {
+                if (_uiState.value.role == DualListenRole.LISTENER) {
+                    clockEstimator.recordPong(msg.clientSentMs, msg.hostReceivedMs, System.currentTimeMillis())
+                }
+            }
+            is SyncMessage.ListenerReady -> {
+                if (_uiState.value.role == DualListenRole.HOST && msg.trackSeq == hostCurrentSeq) {
+                    _uiState.update { state ->
+                        state.copy(
+                            connectedListeners = state.connectedListeners.map { l ->
+                                if (l.endpointId == endpointId) l.copy(isReady = true) else l
+                            }
+                        )
+                    }
+                    // Send a fresh timestamp immediately so the listener snaps right into lockstep
+                    val ps = playerManager.state.value
+                    sendMessage(
+                        endpointId,
+                        SyncMessage.PlaybackUpdate(
+                            trackSeq = hostCurrentSeq,
+                            action = if (ps.isPlaying) DualListenCodec.ACTION_PLAY else DualListenCodec.ACTION_PAUSE,
+                            positionMs = ps.currentPositionMs,
+                            isPlaying = ps.isPlaying,
+                            speed = ps.playbackSpeed,
+                            sentAtHostMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            is SyncMessage.TrackMeta -> {
+                if (_uiState.value.role != DualListenRole.LISTENER) return
+                if (!seqGuard.acceptIncoming(msg.trackSeq)) return
+
+                activeMeta = msg
+                isLocalStreamPrepared = false
+                lastPlaybackUpdate = SyncMessage.PlaybackUpdate(
+                    trackSeq = msg.trackSeq,
+                    action = if (msg.isPlaying) DualListenCodec.ACTION_PLAY else DualListenCodec.ACTION_PAUSE,
+                    positionMs = msg.positionMs,
+                    isPlaying = msg.isPlaying,
+                    speed = msg.speed,
+                    sentAtHostMs = msg.sentAtHostMs
+                )
+                pendingMetaByPayloadId[msg.filePayloadId] = msg
+                _uiState.update {
+                    it.copy(
+                        currentTrackTitle = msg.title,
+                        currentTrackArtist = msg.artist,
+                        isHostPlaying = msg.isPlaying,
+                        transferProgress = 0f
+                    )
+                }
+                // Check if the file already finished arriving before this metadata packet
+                if (completedFileIds.contains(msg.filePayloadId)) {
+                    val alreadyHere = completedFileByPayloadId.remove(msg.filePayloadId)
+                    if (alreadyHere != null) {
+                        completedFileIds.remove(msg.filePayloadId)
+                        pendingMetaByPayloadId.remove(msg.filePayloadId)
+                        handleReceivedAudioFile(msg, alreadyHere)
+                    }
+                }
+            }
+            is SyncMessage.PlaybackUpdate -> {
+                if (_uiState.value.role != DualListenRole.LISTENER) return
+                if (!seqGuard.isCurrent(msg.trackSeq)) return
+
+                lastPlaybackUpdate = msg
+                _uiState.update { it.copy(isHostPlaying = msg.isPlaying) }
+                if (isLocalStreamPrepared) {
+                    applyPlaybackUpdate(msg)
+                }
+            }
+            is SyncMessage.Kick -> {
+                if (_uiState.value.role == DualListenRole.LISTENER) {
+                    val reason = msg.reason.ifBlank { "Disconnected" }
+                    stopAllInternal(keepError = false)
+                    if (playerManager.state.value.isDualListenStream) {
+                        playerManager.stop()
+                    }
+                    _uiState.update { it.copy(errorMessage = reason) }
+                }
+            }
+        }
+    }
+
+    private fun handleReceivedAudioFile(meta: SyncMessage.TrackMeta, payload: Payload) {
+        if (!seqGuard.isCurrent(meta.trackSeq)) {
+            try { payload.asFile()?.asJavaFile()?.delete() } catch (_: Exception) {}
+            return
+        }
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val targetFile = File(dualListenCacheDir, DualListenPolicy.safeCacheFileName(meta.trackSeq, meta.fileExt))
+                val pfd = payload.asFile()?.asParcelFileDescriptor()
+                val sourceFile = payload.asFile()?.asJavaFile()
+
+                if (pfd != null) {
+                    ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                        FileOutputStream(targetFile).use { output ->
+                            input.copyTo(output, bufferSize = 32 * 1024)
+                        }
+                    }
+                } else if (sourceFile != null && sourceFile.exists()) {
+                    sourceFile.copyTo(targetFile, overwrite = true)
+                    sourceFile.delete()
+                } else {
+                    withContext(Dispatchers.Main) {
+                        _uiState.update { it.copy(transferProgress = null, errorMessage = "Audio transfer failed") }
+                    }
+                    return@launch
+                }
+
+                // Clean previous track temp file
+                val previousFile = activeLocalAudioFile
+                activeLocalAudioFile = targetFile
+                if (previousFile != null && previousFile.absolutePath != targetFile.absolutePath) {
+                    try { previousFile.delete() } catch (_: Exception) {}
+                }
+
+                withContext(Dispatchers.Main) {
+                    if (!seqGuard.isCurrent(meta.trackSeq)) {
+                        try { targetFile.delete() } catch (_: Exception) {}
+                        return@withContext
+                    }
+
+                    val latest = lastPlaybackUpdate
+                    val startPlaying = latest?.isPlaying ?: meta.isPlaying
+                    val speed = latest?.speed ?: meta.speed
+                    val reportedPos = latest?.positionMs ?: meta.positionMs
+                    val sentAt = latest?.sentAtHostMs ?: meta.sentAtHostMs
+                    val startPos = SyncDriftController.computeExpectedHostPosition(
+                        reportedPositionMs = reportedPos,
+                        sentAtHostMs = sentAt,
+                        currentHostNowMs = clockEstimator.hostNowMs(System.currentTimeMillis()),
+                        isPlaying = startPlaying,
+                        speed = speed,
+                        durationMs = meta.durationMs
+                    )
+
+                    playerManager.setPlaybackSpeed(speed)
+                    playerManager.playRemoteStream(
+                        streamUrl = Uri.fromFile(targetFile).toString(),
+                        title = meta.title,
+                        artist = meta.artist,
+                        durationMs = meta.durationMs,
+                        startPositionMs = startPos,
+                        autoPlay = startPlaying
+                    )
+                    isLocalStreamPrepared = true
+                    _uiState.update { it.copy(transferProgress = null, isHostPlaying = startPlaying) }
+
+                    connectedHostEndpointId?.let { hostId ->
+                        sendMessage(hostId, SyncMessage.ListenerReady(meta.trackSeq))
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed preparing received audio", e)
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(transferProgress = null, errorMessage = "Audio error") }
+                }
+            }
+        }
+    }
+
+    private fun applyPlaybackUpdate(update: SyncMessage.PlaybackUpdate) {
+        val ps = playerManager.state.value
+        val duration = activeMeta?.durationMs ?: ps.durationMs
+        val hostNow = clockEstimator.hostNowMs(System.currentTimeMillis())
+        val expectedPos = SyncDriftController.computeExpectedHostPosition(
+            reportedPositionMs = update.positionMs,
+            sentAtHostMs = update.sentAtHostMs,
+            currentHostNowMs = hostNow,
+            isPlaying = update.isPlaying,
+            speed = update.speed,
+            durationMs = duration
+        )
+
+        if (update.action == DualListenCodec.ACTION_STOP) {
+            playerManager.resetMicroSyncCorrection()
+            if (ps.isPlaying) playerManager.togglePlayPause()
+            playerManager.seekTo(0L)
+            return
+        }
+
+        if (ps.playbackSpeed != update.speed) {
+            playerManager.setPlaybackSpeed(update.speed)
+        }
+
+        if (update.isPlaying && !ps.isPlaying) {
+            playerManager.seekTo(expectedPos)
+            playerManager.resetMicroSyncCorrection()
+            playerManager.togglePlayPause()
+            return
+        }
+        if (!update.isPlaying && ps.isPlaying) {
+            playerManager.resetMicroSyncCorrection()
+            playerManager.togglePlayPause()
+            playerManager.seekTo(expectedPos)
+            return
+        }
+
+        if (update.action == DualListenCodec.ACTION_SEEK) {
+            playerManager.resetMicroSyncCorrection()
+            playerManager.seekTo(expectedPos)
+            return
+        }
+
+        when (val action = SyncDriftController.evaluate(ps.currentPositionMs, expectedPos, update.isPlaying)) {
+            SyncDriftController.Action.InSync -> playerManager.resetMicroSyncCorrection()
+            is SyncDriftController.Action.MicroAdjust -> playerManager.applyMicroSyncCorrection(action.multiplier)
+            is SyncDriftController.Action.HardSeek -> {
+                playerManager.resetMicroSyncCorrection()
+                playerManager.seekTo(action.targetPositionMs)
+            }
+        }
+    }
+
+    private fun startListenerPingLoop() {
+        listenerPingJob?.cancel()
+        listenerPingJob = scope.launch {
+            while (isActive && _uiState.value.role == DualListenRole.LISTENER && connectedHostEndpointId != null) {
+                val hostId = connectedHostEndpointId ?: break
+                sendMessage(
+                    hostId,
+                    SyncMessage.Ping(
+                        pingId = pingCounter.incrementAndGet(),
+                        clientSentMs = System.currentTimeMillis()
+                    )
+                )
+                delay(3000L)
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Cleanup & Helpers
+    // -------------------------------------------------------------------------
+
+    private fun onEndpointDisconnected(endpointId: String) {
+        val state = _uiState.value
+        if (state.role == DualListenRole.HOST) {
+            _uiState.update { s ->
+                val remaining = s.connectedListeners.filterNot { it.endpointId == endpointId }
+                val pending = s.pendingRequests.filterNot { it.endpointId == endpointId }
+                s.copy(
+                    connectedListeners = remaining,
+                    pendingRequests = pending,
+                    status = if (remaining.isEmpty()) DualListenStatus.HOSTING else DualListenStatus.CONNECTED
+                )
+            }
+        } else if (state.role == DualListenRole.LISTENER && endpointId == connectedHostEndpointId) {
+            stopAllInternal(keepError = false)
+            if (playerManager.state.value.isDualListenStream) {
+                playerManager.stop()
+            }
+            _uiState.update { it.copy(errorMessage = "Host disconnected") }
+        }
+    }
+
+    private fun removePendingRequest(endpointId: String) {
+        _uiState.update { s ->
+            s.copy(pendingRequests = s.pendingRequests.filterNot { it.endpointId == endpointId })
+        }
+    }
+
+    private fun sendMessage(endpointId: String, message: SyncMessage) {
+        try {
+            connectionsClient.sendPayload(endpointId, Payload.fromBytes(DualListenCodec.encode(message)))
+        } catch (e: Exception) {
+            Log.e(TAG, "sendMessage failed", e)
+        }
+    }
+
+    private fun stopAllInternal(keepError: Boolean) {
+        hostHeartbeatJob?.cancel()
+        hostHeartbeatJob = null
+        listenerPingJob?.cancel()
+        listenerPingJob = null
+        connectedHostEndpointId = null
+        targetHostEndpointOnConnect = null
+        pendingQrTargetCode = null
+        pendingQrTargetName = null
+        activeSessionCode = ""
+        isLocalStreamPrepared = false
+        activeMeta = null
+        lastPlaybackUpdate = null
+        pendingMetaByPayloadId.clear()
+        completedFileByPayloadId.clear()
+        completedFileIds.clear()
+        pendingHostFileEndpoints.clear()
+        openHostPfds.values.forEach { pfd ->
+            try { pfd.close() } catch (_: Exception) {}
+        }
+        openHostPfds.clear()
+        clockEstimator.reset()
+        seqGuard.reset()
+
+        try {
+            connectionsClient.stopAdvertising()
+            connectionsClient.stopDiscovery()
+            connectionsClient.stopAllEndpoints()
+        } catch (_: Exception) {}
+
+        scope.launch(Dispatchers.IO) { clearCacheFiles() }
+
+        val prevError = if (keepError) _uiState.value.errorMessage else null
+        _uiState.value = DualListenUiState(
+            deviceName = buildDeviceName(),
+            errorMessage = prevError
+        )
+    }
+
+    private fun clearCacheFiles() {
+        try {
+            activeLocalAudioFile = null
+            val dir = File(appContext.cacheDir, CACHE_DIR_NAME)
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { it.delete() }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun resolveExtension(uri: Uri): String {
+        return try {
+            val mime = appContext.contentResolver.getType(uri)
+            val fromMime = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            if (!fromMime.isNullOrBlank()) {
+                DualListenCodec.sanitizeExtension(fromMime)
+            } else {
+                val rawExt = uri.lastPathSegment?.substringAfterLast('.', "mp3").orEmpty()
+                DualListenCodec.sanitizeExtension(rawExt)
+            }
+        } catch (_: Exception) {
+            "mp3"
+        }
+    }
+
+    private fun friendlyError(e: Exception, fallback: String): String {
+        if (e is ApiException) {
+            return when (e.statusCode) {
+                ConnectionsStatusCodes.STATUS_RADIO_ERROR -> "Please turn on Bluetooth & Wi-Fi to connect."
+                ConnectionsStatusCodes.MISSING_PERMISSION_NEARBY_WIFI_DEVICES,
+                ConnectionsStatusCodes.MISSING_PERMISSION_BLUETOOTH_SCAN,
+                ConnectionsStatusCodes.MISSING_PERMISSION_BLUETOOTH_ADVERTISE,
+                ConnectionsStatusCodes.MISSING_PERMISSION_BLUETOOTH_CONNECT,
+                ConnectionsStatusCodes.MISSING_PERMISSION_ACCESS_FINE_LOCATION -> "Please allow Nearby access first."
+                else -> fallback
+            }
+        }
+        return fallback
+    }
+}

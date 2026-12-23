@@ -23,8 +23,8 @@ class LoopCountApp : Application(), ImageLoaderFactory {
         AudioPlayerManager(this, repository)
     }
 
-    val bluetoothSyncManager: com.example.sync.BluetoothSyncManager by lazy {
-        com.example.sync.BluetoothSyncManager(this, playerManager)
+    val dualListenManager: com.example.sync.DualListenManager by lazy {
+        com.example.sync.DualListenManager(this, playerManager)
     }
 
     companion object {

@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AnimatedGlassBackdrop
+import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.runAfterJiggle
 import com.example.util.toProperTitleCase
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,6 +78,7 @@ fun FolderOptionsDialog(
     var isRenaming by remember { mutableStateOf(false) }
     var isConfirmingDelete by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf(folderName) }
+    val jiggleScope = rememberCoroutineScope()
 
     if (showTimerDialog) {
         FolderTimerDialog(
@@ -121,7 +127,10 @@ fun FolderOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { isRenaming = false }) {
+                    TextButton(
+                        onClick = { isRenaming = false },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                    ) {
                         Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -130,7 +139,8 @@ fun FolderOptionsDialog(
                             onRename(renameText.toProperTitleCase())
                             isRenaming = false
                             onDismiss()
-                        }
+                        },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                     ) {
                         Text("Save", fontWeight = FontWeight.Bold)
                     }
@@ -172,7 +182,10 @@ fun FolderOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { isConfirmingDelete = false }) {
+                    TextButton(
+                        onClick = { isConfirmingDelete = false },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                    ) {
                         Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -181,7 +194,8 @@ fun FolderOptionsDialog(
                             isConfirmingDelete = false
                             onDelete()
                             onDismiss()
-                        }
+                        },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                     ) {
                         Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
@@ -195,16 +209,22 @@ fun FolderOptionsDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = GlassStyle.floatingBarBackground(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 4.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            AnimatedGlassBackdrop(
+                modifier = Modifier.matchParentSize(),
+                intensity = 0.72f
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 // Header with compact icon badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -319,14 +339,16 @@ fun FolderOptionsDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(
-                        onClick = onDismiss,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        onClick = { jiggleScope.runAfterJiggle { onDismiss() } },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                     ) {
                         Text("Cancel", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
             }
         }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -466,7 +488,10 @@ fun FolderTimerDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                ) {
                     Text("Cancel")
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -478,7 +503,8 @@ fun FolderTimerDialog(
                             selectedOption
                         }
                         onConfirm(minutes)
-                    }
+                    },
+                    modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                 ) {
                     Text("Start Timer", fontWeight = FontWeight.Bold)
                 }

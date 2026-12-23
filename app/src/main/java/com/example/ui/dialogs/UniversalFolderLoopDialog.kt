@@ -216,7 +216,8 @@ fun UniversalFolderLoopDialog(
                         },
                         enabled = effectiveCount > 1,
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(48.dp)
+                            .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 24.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .testTag("folder_loop_count_minus")
@@ -307,7 +308,8 @@ fun UniversalFolderLoopDialog(
                         },
                         enabled = effectiveCount < MAX_LOOP_COUNT,
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(48.dp)
+                            .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 24.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .testTag("folder_loop_count_plus")

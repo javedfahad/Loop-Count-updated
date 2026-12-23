@@ -877,6 +877,7 @@ class AudioPlayerManager(
         player.seekTo(target)
         _state.update { it.copy(currentPositionMs = target) }
         saveCurrentTrackPosition()
+        onSyncEvent?.invoke("SEEK", target, _state.value.currentTrack)
     }
 
     fun seekBackward10() {
@@ -886,6 +887,7 @@ class AudioPlayerManager(
         player.seekTo(target)
         _state.update { it.copy(currentPositionMs = target) }
         saveCurrentTrackPosition()
+        onSyncEvent?.invoke("SEEK", target, _state.value.currentTrack)
     }
 
     fun next() {
