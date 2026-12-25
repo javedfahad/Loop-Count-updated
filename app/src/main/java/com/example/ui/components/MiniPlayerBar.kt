@@ -91,9 +91,13 @@ fun MiniPlayerBar(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            Color.Transparent,
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            if (com.example.ui.theme.LocalTwinColor.current.enabled) {
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                            } else {
+                                Color.Transparent
+                            },
+                            MaterialTheme.colorScheme.secondary.copy(alpha = if (com.example.ui.theme.LocalTwinColor.current.enabled) 0.18f else 0.08f)
                         )
                     )
                 )
@@ -238,14 +242,7 @@ fun MiniPlayerBar(
                         .size(42.dp)
                         .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 21.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
-                                )
-                            )
-                        )
+                        .background(com.example.ui.theme.GlassStyle.accentBrush())
                         .shadow(4.dp, CircleShape)
                         .testTag("mini_player_play_pause")
                 ) {

@@ -16,7 +16,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.repository.AudioRepository
@@ -604,6 +606,112 @@ class AudioPlayerManager(
         } else {
             player.pause()
         }
+    }
+
+    /**
+     * Plays a Dual Listen track directly from an active [DataSource.Factory]
+     * (e.g. [com.example.sync.ProgressiveChunkDataSource]) so playback begins as soon
+     * as the first 5-second chunk arrives while the rest streams in the background.
+     */
+    fun playRemoteChunkStream(
+        dataSourceFactory: DataSource.Factory,
+        streamId: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true
+    ) {
+        val player = exoPlayer ?: return
+        val streamTrack = AudioTrack(
+            id = -99999L,
+            uri = Uri.parse("tunydl://stream/$streamId"),
+            title = title,
+            artist = artist,
+            album = "Dual Listen Party",
+            durationMs = durationMs,
+            folderName = "Dual Listen"
+        )
+
+        universalLoopOriginalTracks = emptyList()
+        _state.update {
+            it.copy(
+                currentTrack = streamTrack,
+                queue = listOf(streamTrack),
+                queueIndex = 0,
+                currentPositionMs = startPositionMs,
+                durationMs = durationMs,
+                isDualListenStream = true,
+                isMagicRemixActive = false,
+                folderLoopMode = FolderLoopMode.NONE,
+                folderLoopFolderKey = null,
+                folderLoopTargetCount = 0,
+                folderLoopCurrentCount = 0
+            )
+        }
+
+        ensureServiceStarted()
+
+        val mediaItem = MediaItem.Builder()
+            .setUri(streamTrack.uri)
+            .setMediaId("dual_listen_chunk_$streamId")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setAlbumTitle("Dual Listen Live Stream")
+                    .build()
+            )
+            .build()
+
+        val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+            .createMediaSource(mediaItem)
+
+        player.setMediaSource(mediaSource)
+        player.playbackParameters = PlaybackParameters(_state.value.playbackSpeed)
+        player.prepare()
+        if (startPositionMs > 0L) {
+            player.seekTo(startPositionMs)
+        }
+        player.playWhenReady = autoPlay
+        if (autoPlay) {
+            player.play()
+        } else {
+            player.pause()
+        }
+    }
+
+    /** Idempotent remote play/pause without bouncing events back to the host. */
+    fun setRemotePlaying(shouldPlay: Boolean) {
+        val player = exoPlayer ?: return
+        player.playWhenReady = shouldPlay
+        if (shouldPlay) {
+            if (player.playbackState == Player.STATE_IDLE) {
+                player.prepare()
+            }
+            if (!player.isPlaying) {
+                player.play()
+            }
+        } else {
+            if (player.isPlaying) {
+                player.pause()
+            }
+        }
+    }
+
+    /** Remote seek without triggering host sync broadcast callbacks. */
+    fun seekToRemote(positionMs: Long) {
+        val safePos = positionMs.coerceAtLeast(0L)
+        exoPlayer?.seekTo(safePos)
+        _state.update { it.copy(currentPositionMs = safePos) }
+    }
+
+    /** Stops and resets playback on a remote listener cleanly. */
+    fun stopRemote() {
+        exoPlayer?.playWhenReady = false
+        exoPlayer?.pause()
+        exoPlayer?.seekTo(0L)
+        _state.update { it.copy(isPlaying = false, currentPositionMs = 0L) }
     }
 
     // --- MAGIC REMIX (Continuous Non-Stop DJ Mashup Engine) ---

@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -29,6 +30,7 @@ val LocalAccentColor = staticCompositionLocalOf { ThemeAccent.PURPLE }
 fun TunyMusicTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accentColor: ThemeAccent = ThemeAccent.PURPLE,
+    twinColor: TwinColorConfig = TwinColorConfig(),
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -37,9 +39,16 @@ fun TunyMusicTheme(
         ThemeMode.LIGHT -> false
     }
 
-    val isNoColor = accentColor == ThemeAccent.NONE
-    val primary = accentColor.primaryColor
-    val lightPrimaryContainer = accentColor.lightContainerColor
+    val isTwin = twinColor.enabled
+    val isNoColor = !isTwin && accentColor == ThemeAccent.NONE
+    val primary = if (isTwin) twinColor.firstColor.primaryColor else accentColor.primaryColor
+    val lightPrimaryContainer = if (isTwin) {
+        twinColor.firstColor.lightContainerColor
+    } else {
+        accentColor.lightContainerColor
+    }
+    val secondaryAccent = if (isTwin) twinColor.secondColor.primaryColor else NeonCyan
+    val tertiaryAccent = if (isTwin) twinColor.blendedColor else SunsetPink
 
     val colorScheme = if (isNoColor) {
         if (isDark) {
@@ -99,13 +108,17 @@ fun TunyMusicTheme(
         darkColorScheme(
             primary = primary,
             onPrimary = Color.White,
-            primaryContainer = primary.copy(alpha = 0.24f),
+            primaryContainer = (if (isTwin) twinColor.blendedColor else primary).copy(alpha = 0.28f),
             onPrimaryContainer = Color.White,
-            secondary = NeonCyan,
-            onSecondary = Color.Black,
-            secondaryContainer = Color(0xFF164E63).copy(alpha = 0.7f),
-            onSecondaryContainer = Color(0xFFA5F3FC),
-            tertiary = SunsetPink,
+            secondary = secondaryAccent,
+            onSecondary = if (isTwin) Color.White else Color.Black,
+            secondaryContainer = if (isTwin) {
+                secondaryAccent.copy(alpha = 0.24f)
+            } else {
+                Color(0xFF164E63).copy(alpha = 0.7f)
+            },
+            onSecondaryContainer = if (isTwin) Color.White else Color(0xFFA5F3FC),
+            tertiary = tertiaryAccent,
             onTertiary = Color.White,
             background = DeepBackground,
             onBackground = TextPrimary,
@@ -125,13 +138,17 @@ fun TunyMusicTheme(
         lightColorScheme(
             primary = primary,
             onPrimary = Color.White,
-            primaryContainer = lightPrimaryContainer,
+            primaryContainer = if (isTwin) twinColor.blendedColor.copy(alpha = 0.22f) else lightPrimaryContainer,
             onPrimaryContainer = BentoTextPrimaryLight,
-            secondary = NeonCyan,
+            secondary = secondaryAccent,
             onSecondary = Color.White,
-            secondaryContainer = Color(0xFFE0F7FA),
-            onSecondaryContainer = Color(0xFF006064),
-            tertiary = SunsetPink,
+            secondaryContainer = if (isTwin) {
+                twinColor.secondColor.lightContainerColor
+            } else {
+                Color(0xFFE0F7FA)
+            },
+            onSecondaryContainer = if (isTwin) BentoTextPrimaryLight else Color(0xFF006064),
+            tertiary = tertiaryAccent,
             onTertiary = Color.White,
             background = Color(0xFFF4F6FB),
             onBackground = BentoTextPrimaryLight,
@@ -149,7 +166,10 @@ fun TunyMusicTheme(
         )
     }
 
-    CompositionLocalProvider(LocalAccentColor provides accentColor) {
+    CompositionLocalProvider(
+        LocalAccentColor provides accentColor,
+        LocalTwinColor provides twinColor
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
@@ -204,15 +224,18 @@ object GlassStyle {
     ): BorderStroke {
         val scheme = MaterialTheme.colorScheme
         val isDark = scheme.background.red < 0.2f
+        val isTwin = LocalTwinColor.current.enabled
         val topHighlight = when {
             isSelected -> scheme.primary
-            isHighlighted -> scheme.primary.copy(alpha = 0.75f)
+            isHighlighted -> scheme.primary.copy(alpha = if (isTwin) 0.85f else 0.75f)
+            isTwin -> scheme.primary.copy(alpha = if (isDark) 0.34f else 0.32f)
             isDark -> Color.White.copy(alpha = 0.18f)
             else -> scheme.primary.copy(alpha = 0.28f)
         }
         val bottomEdge = when {
-            isSelected -> scheme.primary.copy(alpha = 0.65f)
-            isHighlighted -> scheme.primary.copy(alpha = 0.38f)
+            isSelected -> if (isTwin) scheme.secondary else scheme.primary.copy(alpha = 0.65f)
+            isHighlighted -> if (isTwin) scheme.secondary.copy(alpha = 0.72f) else scheme.primary.copy(alpha = 0.38f)
+            isTwin -> scheme.secondary.copy(alpha = if (isDark) 0.36f else 0.32f)
             isDark -> scheme.outline.copy(alpha = 0.28f)
             else -> scheme.outline.copy(alpha = 0.36f)
         }
@@ -222,5 +245,27 @@ object GlassStyle {
                 colors = listOf(topHighlight, bottomEdge)
             )
         )
+    }
+
+    @Composable
+    fun accentBrush(alpha: Float = 1f): Brush {
+        val twin = LocalTwinColor.current
+        return if (twin.enabled) {
+            twin.gradientBrush(alpha)
+        } else {
+            SolidColor(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+        }
+    }
+
+    @Composable
+    fun selectedCardBrush(): Brush {
+        val twin = LocalTwinColor.current
+        val scheme = MaterialTheme.colorScheme
+        val isDark = scheme.background.red < 0.2f
+        return if (twin.enabled) {
+            twin.cardTintBrush(isDark = isDark)
+        } else {
+            SolidColor(cardBackground(isSelected = true))
+        }
     }
 }

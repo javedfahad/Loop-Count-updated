@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import com.example.model.AudioTrack
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.runAfterJiggle
 
 /**
  * Helper that builds the ordered wrap-around range of (1-based rank, AudioTrack)
@@ -113,6 +115,7 @@ fun CustomRangeDialog(
 
     var showStartDropdown by remember { mutableStateOf(false) }
     var showEndDropdown by remember { mutableStateOf(false) }
+    val jiggleScope = rememberCoroutineScope()
 
     // Set of 0-based track indices that the user wants to skip
     val skippedIndices = remember { mutableStateListOf<Int>() }
@@ -297,8 +300,10 @@ fun CustomRangeDialog(
                 if (skippedIndices.isNotEmpty()) {
                     TextButton(
                         onClick = { skippedIndices.clear() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(30.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 12.dp)
+                            .testTag("range_clear_skips_button")
                     ) {
                         Text("Clear Skips", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
@@ -340,6 +345,7 @@ fun CustomRangeDialog(
                         ) else GlassStyle.luminousBorder(width = 1.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
                             .testTag("range_skip_item_$rank")
                     ) {
                         Row(
@@ -432,7 +438,10 @@ fun CustomRangeDialog(
                                     colors = CheckboxDefaults.colors(
                                         checkedColor = MaterialTheme.colorScheme.error,
                                         checkmarkColor = MaterialTheme.colorScheme.onError
-                                    )
+                                    ),
+                                    modifier = Modifier
+                                        .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 14.dp)
+                                        .testTag("range_skip_checkbox_$rank")
                                 )
                             }
                         }
@@ -448,7 +457,12 @@ fun CustomRangeDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = { jiggleScope.runAfterJiggle { onDismiss() } },
+                    modifier = Modifier
+                        .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                        .testTag("range_cancel_button")
+                ) {
                     Text("Cancel")
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -458,7 +472,9 @@ fun CustomRangeDialog(
                         if (queueToPlay.isNotEmpty()) {
                             val skipNote = if (skippedIndices.isEmpty()) "" else ", ${skippedIndices.size} skipped"
                             val summary = "#${startIndex + 1} → #${endIndex + 1} (${queueToPlay.size} songs$skipNote)"
-                            onStartRangePlay(queueToPlay, summary)
+                            jiggleScope.runAfterJiggle {
+                                onStartRangePlay(queueToPlay, summary)
+                            }
                         }
                     },
                     enabled = finalPlayableItems.isNotEmpty(),
@@ -468,7 +484,7 @@ fun CustomRangeDialog(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     modifier = Modifier
-                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                        .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 14.dp)
                         .testTag("start_custom_range_play_btn")
                 ) {
                     Icon(
@@ -542,16 +558,23 @@ private fun SimpleSongPickerCard(
                 IconButton(
                     onClick = onMinus,
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                        .bouncyGlassTouch(scaleDown = 0.76f, cornerRadius = 24.dp)
+                        .testTag("${label.lowercase().replace(" ", "_")}_minus")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = "Previous song",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "Previous song",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 Text(
@@ -564,16 +587,23 @@ private fun SimpleSongPickerCard(
                 IconButton(
                     onClick = onPlus,
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                        .bouncyGlassTouch(scaleDown = 0.76f, cornerRadius = 24.dp)
+                        .testTag("${label.lowercase().replace(" ", "_")}_plus")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Next song",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Next song",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 

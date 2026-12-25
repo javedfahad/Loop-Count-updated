@@ -128,19 +128,22 @@ fun FolderOptionsDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(
-                        onClick = { isRenaming = false },
-                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                        onClick = { jiggleScope.runAfterJiggle { isRenaming = false } },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 14.dp)
                     ) {
                         Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     TextButton(
                         onClick = {
-                            onRename(renameText.toProperTitleCase())
-                            isRenaming = false
-                            onDismiss()
+                            val newName = renameText.toProperTitleCase()
+                            jiggleScope.runAfterJiggle {
+                                onRename(newName)
+                                isRenaming = false
+                                onDismiss()
+                            }
                         },
-                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 14.dp)
                     ) {
                         Text("Save", fontWeight = FontWeight.Bold)
                     }
@@ -183,19 +186,21 @@ fun FolderOptionsDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(
-                        onClick = { isConfirmingDelete = false },
-                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                        onClick = { jiggleScope.runAfterJiggle { isConfirmingDelete = false } },
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 14.dp)
                     ) {
                         Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     TextButton(
                         onClick = {
-                            isConfirmingDelete = false
-                            onDelete()
-                            onDismiss()
+                            jiggleScope.runAfterJiggle {
+                                isConfirmingDelete = false
+                                onDelete()
+                                onDismiss()
+                            }
                         },
-                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 14.dp)
                     ) {
                         Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     }
@@ -364,6 +369,7 @@ fun FolderTimerDialog(
     var selectedOption by remember { mutableStateOf(30) } // default 30 min
     var isCustom by remember { mutableStateOf(false) }
     var customText by remember { mutableStateOf("45") }
+    val jiggleScope = rememberCoroutineScope()
 
     val presetOptions = listOf(
         15 to "15 minutes",
@@ -375,141 +381,189 @@ fun FolderTimerDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = GlassStyle.floatingBarBackground(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-        ) {
-            Text("Play Folder for...", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(
-                text = "Folder loops continuously while time remains. Current song always finishes completely with a gentle fade-out (no new song starts if 1m 30s or less is left).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        Box(modifier = Modifier.fillMaxWidth()) {
+            AnimatedGlassBackdrop(
+                modifier = Modifier.matchParentSize(),
+                intensity = 0.78f
             )
-
-            if (isTimerActive && onCancelTimer != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    onClick = onCancelTimer,
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("folder_timer_cancel_active")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (remainingTimeText.isNotBlank()) "Timer Active ($remainingTimeText left)" else "Timer Active",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Text(
-                            text = "Cancel Timer",
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            presetOptions.forEach { (mins, label) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            isCustom = false
-                            selectedOption = mins
-                        }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = !isCustom && selectedOption == mins,
-                        onClick = {
-                            isCustom = false
-                            selectedOption = mins
-                        }
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(text = label, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-
-            // Custom option
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { isCustom = true }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
             ) {
-                RadioButton(
-                    selected = isCustom,
-                    onClick = { isCustom = true }
+                Text("Play Folder for...", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Folder loops continuously while time remains. Current song always finishes completely with a gentle fade-out (no new song starts if 1m 30s or less is left).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(text = "Custom minutes", style = MaterialTheme.typography.bodyLarge)
-            }
 
-            if (isCustom) {
+                if (isTimerActive && onCancelTimer != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Surface(
+                        onClick = { jiggleScope.runAfterJiggle { onCancelTimer() } },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                            .testTag("folder_timer_cancel_active")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (remainingTimeText.isNotBlank()) "Timer Active ($remainingTimeText left)" else "Timer Active",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = "Cancel Timer",
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presetOptions.forEach { (mins, label) ->
+                        val isSelected = !isCustom && selectedOption == mins
+                        Surface(
+                            onClick = {
+                                isCustom = false
+                                selectedOption = mins
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = GlassStyle.cardBackground(isSelected = isSelected),
+                            border = GlassStyle.luminousBorder(
+                                width = if (isSelected) 1.3.dp else 1.dp,
+                                isSelected = isSelected
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                                .testTag("folder_timer_preset_$mins")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = {
+                                        isCustom = false
+                                        selectedOption = mins
+                                    },
+                                    modifier = Modifier.bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    // Custom option
+                    Surface(
+                        onClick = { isCustom = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = GlassStyle.cardBackground(isSelected = isCustom),
+                        border = GlassStyle.luminousBorder(
+                            width = if (isCustom) 1.3.dp else 1.dp,
+                            isSelected = isCustom
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                            .testTag("folder_timer_custom_option")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isCustom,
+                                onClick = { isCustom = true },
+                                modifier = Modifier.bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Custom minutes",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                if (isCustom) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = customText,
+                        onValueChange = {
+                            if (it.all { char -> char.isDigit() }) {
+                                customText = it
+                            }
+                        },
+                        label = { Text("Minutes") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = { jiggleScope.runAfterJiggle { onDismiss() } },
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 14.dp)
+                            .testTag("folder_timer_cancel_button")
+                    ) {
+                        Text("Cancel")
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    TextButton(
+                        onClick = {
+                            val minutes = if (isCustom) {
+                                customText.toIntOrNull()?.coerceAtLeast(1) ?: 30
+                            } else {
+                                selectedOption
+                            }
+                            jiggleScope.runAfterJiggle { onConfirm(minutes) }
+                        },
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 14.dp)
+                            .testTag("folder_timer_start_button")
+                    ) {
+                        Text("Start Timer", fontWeight = FontWeight.Bold)
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = customText,
-                    onValueChange = {
-                        if (it.all { char -> char.isDigit() }) {
-                            customText = it
-                        }
-                    },
-                    label = { Text("Minutes") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
-                ) {
-                    Text("Cancel")
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                TextButton(
-                    onClick = {
-                        val minutes = if (isCustom) {
-                            customText.toIntOrNull()?.coerceAtLeast(1) ?: 30
-                        } else {
-                            selectedOption
-                        }
-                        onConfirm(minutes)
-                    },
-                    modifier = Modifier.bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
-                ) {
-                    Text("Start Timer", fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

@@ -60,7 +60,7 @@ fun FolderItemCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 22.dp)
+            .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 22.dp)
             .clip(RoundedCornerShape(22.dp))
             .combinedClickable(
                 interactionSource = interactionSource,

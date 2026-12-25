@@ -38,6 +38,10 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.SupportLoopifyScreen
 import com.example.ui.splash.SplashScreen
+import com.example.ui.theme.EffectPreferences
+import com.example.ui.theme.LocalTouchEffect
+import com.example.ui.theme.TouchEffectState
+import com.example.ui.theme.TwinColorConfig
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 
@@ -54,6 +58,8 @@ enum class Screen {
 @Composable
 fun MainApp(
     viewModel: MainViewModel,
+    twinColor: TwinColorConfig = TwinColorConfig(),
+    onTwinColorChanged: (TwinColorConfig) -> Unit = {},
     onRequestPermissions: () -> Unit = {},
     onDeleteConsentRequired: (IntentSender) -> Unit = {}
 ) {
@@ -72,6 +78,11 @@ fun MainApp(
     var showDualListenSheet by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var brandStyle by remember { mutableStateOf(BrandPreferences.load(context)) }
+    var touchEffectMode by remember {
+        mutableStateOf(
+            EffectPreferences.load(context).also { TouchEffectState.currentMode = it }
+        )
+    }
 
     val targetScreen by viewModel.targetScreen.collectAsState()
     LaunchedEffect(targetScreen) {
@@ -117,7 +128,10 @@ fun MainApp(
         }
     }
 
-    CompositionLocalProvider(LocalBrandStyle provides brandStyle) {
+    CompositionLocalProvider(
+        LocalBrandStyle provides brandStyle,
+        LocalTouchEffect provides touchEffectMode
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = currentScreen,
@@ -335,12 +349,24 @@ fun MainApp(
                         currentThemeMode = uiState.themeMode,
                         currentAccent = uiState.accentColor,
                         onThemeModeSelected = { viewModel.setThemeMode(it) },
-                        onAccentSelected = { viewModel.setAccentColor(it) },
+                        onAccentSelected = { selected ->
+                            if (twinColor.enabled) {
+                                onTwinColorChanged(twinColor.copy(enabled = false))
+                            }
+                            viewModel.setAccentColor(selected)
+                        },
+                        currentTwinColor = twinColor,
+                        onTwinColorChanged = onTwinColorChanged,
                         onClearCache = { viewModel.clearAppCache() },
                         currentBrandStyle = brandStyle,
                         onBrandStyleSelected = { selected ->
                             brandStyle = selected
                             BrandPreferences.save(context, selected)
+                        },
+                        currentEffectMode = touchEffectMode,
+                        onEffectModeSelected = { selected ->
+                            touchEffectMode = selected
+                            EffectPreferences.save(context, selected)
                         },
                         onReplaySplash = { currentScreen = Screen.SPLASH },
                         onBack = { currentScreen = Screen.HOME }

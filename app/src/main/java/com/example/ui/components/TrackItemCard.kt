@@ -86,7 +86,7 @@ fun TrackItemCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 22.dp)
+            .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 22.dp)
             .animatedGlassShimmer(enabled = isCurrentTrack && isPlaying, cornerRadius = 22.dp)
             .clip(RoundedCornerShape(22.dp))
             .combinedClickable(
@@ -109,14 +109,21 @@ fun TrackItemCard(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(
-                            if (isCurrentTrack || isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            } else {
-                                Color.White.copy(alpha = 0.04f)
-                            },
-                            Color.Transparent
-                        )
+                        colors = if (isCurrentTrack || isSelected) {
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                if (com.example.ui.theme.LocalTwinColor.current.enabled) {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.04f),
+                                Color.Transparent
+                            )
+                        }
                     )
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),

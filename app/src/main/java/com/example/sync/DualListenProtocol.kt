@@ -77,7 +77,10 @@ sealed class SyncMessage {
         val positionMs: Long,
         val isPlaying: Boolean,
         val speed: Float,
-        val sentAtHostMs: Long
+        val sentAtHostMs: Long,
+        val segmentBytes: Long = 0L,
+        val streamMode: Boolean = false,
+        val targetStartOffset: Long = 0L
     ) : SyncMessage()
 
     data class PlaybackUpdate(
@@ -107,6 +110,11 @@ sealed class SyncMessage {
     data class Kick(
         val reason: String
     ) : SyncMessage()
+
+    data class ChunkRequest(
+        val trackSeq: Long,
+        val byteOffset: Long
+    ) : SyncMessage()
 }
 
 /**
@@ -120,6 +128,7 @@ object DualListenCodec {
     const val TYPE_PONG = "PONG"
     const val TYPE_READY = "READY"
     const val TYPE_KICK = "KICK"
+    const val TYPE_CHUNK_REQ = "CHUNK_REQ"
 
     const val ACTION_PLAY = "PLAY"
     const val ACTION_PAUSE = "PAUSE"
@@ -146,6 +155,11 @@ object DualListenCodec {
                 json.put("play", message.isPlaying)
                 json.put("spd", message.speed.coerceIn(0.5f, 4.0f).toDouble())
                 json.put("ts", message.sentAtHostMs)
+                if (message.streamMode) {
+                    json.put("sm", true)
+                    json.put("seg", message.segmentBytes.coerceAtLeast(0L))
+                    json.put("tso", message.targetStartOffset.coerceAtLeast(0L))
+                }
             }
             is SyncMessage.PlaybackUpdate -> {
                 json.put("t", TYPE_PLAYBACK)
@@ -175,6 +189,11 @@ object DualListenCodec {
                 json.put("t", TYPE_KICK)
                 json.put("r", message.reason.take(MAX_TEXT_LEN))
             }
+            is SyncMessage.ChunkRequest -> {
+                json.put("t", TYPE_CHUNK_REQ)
+                json.put("seq", message.trackSeq.coerceAtLeast(0L))
+                json.put("off", message.byteOffset.coerceAtLeast(0L))
+            }
         }
         return json.toString().toByteArray(Charsets.UTF_8)
     }
@@ -198,7 +217,10 @@ object DualListenCodec {
                         positionMs = json.optLong("pos", 0L).coerceAtLeast(0L),
                         isPlaying = json.optBoolean("play", false),
                         speed = json.optDouble("spd", 1.0).toFloat().coerceIn(0.5f, 4.0f),
-                        sentAtHostMs = json.optLong("ts", 0L)
+                        sentAtHostMs = json.optLong("ts", 0L),
+                        segmentBytes = json.optLong("seg", 0L).coerceAtLeast(0L),
+                        streamMode = json.optBoolean("sm", false),
+                        targetStartOffset = json.optLong("tso", 0L).coerceAtLeast(0L)
                     )
                 }
                 TYPE_PLAYBACK -> {
@@ -239,6 +261,12 @@ object DualListenCodec {
                 TYPE_KICK -> SyncMessage.Kick(
                     reason = json.optString("r", "Disconnected").take(MAX_TEXT_LEN)
                 )
+                TYPE_CHUNK_REQ -> {
+                    val seq = json.optLong("seq", -1L)
+                    val off = json.optLong("off", -1L)
+                    if (seq < 0L || off < 0L) return null
+                    SyncMessage.ChunkRequest(trackSeq = seq, byteOffset = off)
+                }
                 else -> null
             }
         } catch (_: Exception) {

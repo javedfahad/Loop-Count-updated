@@ -16,8 +16,12 @@ import android.net.Uri
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.ui.MainApp
 import com.example.ui.theme.TunyMusicTheme
+import com.example.ui.theme.TwinColorPreferences
 import com.example.viewmodel.MainViewModel
 
 class MainActivity : ComponentActivity() {
@@ -57,12 +61,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
+            var twinColor by remember { mutableStateOf(TwinColorPreferences.load(this)) }
             TunyMusicTheme(
                 themeMode = uiState.themeMode,
-                accentColor = uiState.accentColor
+                accentColor = uiState.accentColor,
+                twinColor = twinColor
             ) {
                 MainApp(
                     viewModel = viewModel,
+                    twinColor = twinColor,
+                    onTwinColorChanged = { updated ->
+                        twinColor = updated
+                        TwinColorPreferences.save(this, updated)
+                    },
                     onRequestPermissions = { checkAndRequestPermissions() },
                     onDeleteConsentRequired = { intentSender ->
                         deleteConsentLauncher.launch(

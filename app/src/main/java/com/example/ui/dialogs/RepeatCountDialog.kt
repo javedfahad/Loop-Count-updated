@@ -75,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.LocalTouchEffect
+import com.example.ui.theme.TouchEffectMode
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
 import kotlinx.coroutines.launch
@@ -523,53 +525,82 @@ private fun BentoSelectionChip(
         label = "chip_text"
     )
 
-    // Rubber jiggle state: independent squash-and-stretch (X/Y) + tiny playful tilt wobble
+    // Touch effect state adapting to all 5 Appearance -> Effects presets
+    val effectMode = LocalTouchEffect.current
     var jiggleTrigger by remember { mutableIntStateOf(0) }
     val scaleXAnim = remember { Animatable(1f) }
     val scaleYAnim = remember { Animatable(1f) }
     val tiltAnim = remember { Animatable(0f) }
 
-    LaunchedEffect(jiggleTrigger) {
+    LaunchedEffect(jiggleTrigger, effectMode) {
+        if (effectMode == TouchEffectMode.STATIC || effectMode == TouchEffectMode.GLOW) {
+            scaleXAnim.snapTo(1f)
+            scaleYAnim.snapTo(1f)
+            tiltAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
         if (jiggleTrigger > 0) {
             val tiltDir = if (jiggleTrigger % 2 == 0) 1f else -1f
-            // Quick squash wide & short, then elastic jelly rebound!
-            launch {
-                scaleXAnim.snapTo(1.22f)
-                scaleXAnim.animateTo(
-                    targetValue = if (isSelected) 1.04f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.26f, // Extra bouncy rubber oscillation
-                        stiffness = 480f
-                    )
-                )
-            }
-            launch {
-                scaleYAnim.snapTo(0.76f)
-                scaleYAnim.animateTo(
-                    targetValue = if (isSelected) 1.04f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.26f,
-                        stiffness = 480f
-                    )
-                )
-            }
-            launch {
-                tiltAnim.snapTo(5.5f * tiltDir)
-                tiltAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.28f,
-                        stiffness = 460f
-                    )
-                )
+            when (effectMode) {
+                TouchEffectMode.JIGGLE -> {
+                    launch {
+                        scaleXAnim.snapTo(1.22f)
+                        scaleXAnim.animateTo(
+                            targetValue = if (isSelected) 1.04f else 1f,
+                            animationSpec = spring(dampingRatio = 0.26f, stiffness = 480f)
+                        )
+                    }
+                    launch {
+                        scaleYAnim.snapTo(0.76f)
+                        scaleYAnim.animateTo(
+                            targetValue = if (isSelected) 1.04f else 1f,
+                            animationSpec = spring(dampingRatio = 0.26f, stiffness = 480f)
+                        )
+                    }
+                    launch {
+                        tiltAnim.snapTo(5.5f * tiltDir)
+                        tiltAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.28f, stiffness = 460f)
+                        )
+                    }
+                }
+                TouchEffectMode.PULSE -> {
+                    val spec = spring<Float>(dampingRatio = 0.56f, stiffness = 290f)
+                    launch {
+                        scaleXAnim.snapTo(1.11f)
+                        scaleXAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    launch {
+                        scaleYAnim.snapTo(1.11f)
+                        scaleYAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    tiltAnim.snapTo(0f)
+                }
+                TouchEffectMode.SNAP -> {
+                    val spec = spring<Float>(dampingRatio = 0.52f, stiffness = 980f)
+                    launch {
+                        scaleXAnim.snapTo(0.90f)
+                        scaleXAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    launch {
+                        scaleYAnim.snapTo(0.90f)
+                        scaleYAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    tiltAnim.snapTo(0f)
+                }
+                TouchEffectMode.GLOW, TouchEffectMode.STATIC -> Unit
             }
         }
     }
 
     // Smoothly settle resting scale when selection changes from another chip
-    LaunchedEffect(isSelected) {
-        if (jiggleTrigger == 0 || !isSelected) {
-            val target = if (isSelected) 1.04f else 1f
+    LaunchedEffect(isSelected, effectMode) {
+        if (effectMode == TouchEffectMode.STATIC || effectMode == TouchEffectMode.GLOW) {
+            scaleXAnim.snapTo(1f)
+            scaleYAnim.snapTo(1f)
+        } else if (jiggleTrigger == 0 || !isSelected) {
+            val target = if (isSelected) 1.03f else 1f
             launch { scaleXAnim.animateTo(target, spring(dampingRatio = 0.45f, stiffness = 380f)) }
             launch { scaleYAnim.animateTo(target, spring(dampingRatio = 0.45f, stiffness = 380f)) }
         }
@@ -585,7 +616,7 @@ private fun BentoSelectionChip(
             .bouncyGlassTouch(scaleDown = 1f, cornerRadius = 12.dp, enableGlassFlash = true)
             .clip(RoundedCornerShape(12.dp))
             .clickable {
-                jiggleTrigger++
+                if (effectMode.isAnimated && effectMode != TouchEffectMode.GLOW) jiggleTrigger++
                 onClick()
             }
             .testTag(testTag),

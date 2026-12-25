@@ -62,6 +62,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +91,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.model.AudioTrack
 import com.example.playback.AudioPlayerManager
 import com.example.playback.PlaybackState
@@ -96,9 +100,13 @@ import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.RingtoneDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.LocalTouchEffect
 import com.example.ui.theme.SunsetPink
+import com.example.ui.theme.TouchEffectMode
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NowPlayingScreen(
@@ -605,10 +613,30 @@ private fun AlbumArtCard(
     scale: Float,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val cornerRadius = (28.dp * scale).coerceIn(22.dp, 32.dp)
+    val isJiggle = LocalTouchEffect.current == TouchEffectMode.JIGGLE
+
+    val imageUri = remember(track?.id, track?.albumId) { track?.albumArtUri }
+    var isUriImageLoaded by remember(track?.uri, imageUri) { mutableStateOf(false) }
+    var uriImageFailed by remember(track?.uri, imageUri) { mutableStateOf(false) }
+    var fallbackArtwork by remember(track?.uri) { mutableStateOf<Any?>(null) }
+    var isEmbeddedLoaded by remember(track?.uri) { mutableStateOf(false) }
+
+    // Fallback to MediaProvider thumbnail or confirmed embedded cover art without JNI error spam
+    LaunchedEffect(track?.uri, imageUri, uriImageFailed) {
+        val trackUri = track?.uri
+        if (trackUri != null && (imageUri == null || uriImageFailed)) {
+            fallbackArtwork = withContext(Dispatchers.IO) {
+                com.example.ui.components.loadFallbackArtwork(context, trackUri)
+            }
+        }
+    }
+
+    val hasArtwork = isUriImageLoaded || isEmbeddedLoaded
 
     val playingScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.0f else 0.95f,
+        targetValue = if (!isJiggle || isPlaying) 1.0f else 0.95f,
         animationSpec = spring(
             dampingRatio = 0.45f,
             stiffness = 300f
@@ -626,6 +654,7 @@ private fun AlbumArtCard(
         ),
         label = "ring_scale"
     )
+    val activeRingPulse = if (isPlaying && isJiggle) ringPulse else 1f
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
@@ -669,51 +698,97 @@ private fun AlbumArtCard(
                 ),
                 shape = RoundedCornerShape(cornerRadius)
             )
-            .drawBehind {
-                val centerOffset = Offset(this.size.width / 2f, this.size.height / 2f)
-                val maxRadius = (this.size.width / 2f) * 0.84f * (if (isPlaying) ringPulse else 1f)
-
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.16f),
-                    radius = maxRadius,
-                    center = centerOffset,
-                    style = Stroke(width = 1.8.dp.toPx())
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.12f),
-                    radius = maxRadius * 0.72f,
-                    center = centerOffset,
-                    style = Stroke(width = 1.4.dp.toPx())
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.08f),
-                    radius = maxRadius * 0.48f,
-                    center = centerOffset,
-                    style = Stroke(width = 1.2.dp.toPx())
-                )
-            }
             .testTag("now_playing_artwork"),
         contentAlignment = Alignment.Center
     ) {
-        val circleSize = (64.dp * scale).coerceIn(52.dp, 74.dp)
-        Box(
-            modifier = Modifier
-                .size(circleSize)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.20f))
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = 0.45f),
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Default.Equalizer else Icons.Default.MusicNote,
-                contentDescription = track?.displayTitle ?: "Music Art",
-                tint = Color.White,
-                modifier = Modifier.size(circleSize * 0.52f)
+        // 1. Song cover image from MediaStore album art URI
+        if (imageUri != null && !uriImageFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(imageUri)
+                    .crossfade(true)
+                    .size(768)
+                    .allowHardware(true)
+                    .build(),
+                contentDescription = track?.displayTitle ?: "Album Art",
+                contentScale = ContentScale.Crop,
+                onSuccess = {
+                    isUriImageLoaded = true
+                    uriImageFailed = false
+                },
+                onError = {
+                    isUriImageLoaded = false
+                    uriImageFailed = true
+                },
+                modifier = Modifier.fillMaxSize()
             )
+        }
+
+        // 2. Fallback embedded / MediaProvider cover art inside the audio file itself
+        if (!isUriImageLoaded && fallbackArtwork != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(fallbackArtwork)
+                    .crossfade(true)
+                    .size(768)
+                    .allowHardware(true)
+                    .build(),
+                contentDescription = track?.displayTitle ?: "Album Art",
+                contentScale = ContentScale.Crop,
+                onSuccess = { isEmbeddedLoaded = true },
+                onError = { isEmbeddedLoaded = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // 3. Same pulsing concentric ring effect over artwork (softened slightly when showing a real image)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val centerOffset = Offset(this.size.width / 2f, this.size.height / 2f)
+            val maxRadius = (this.size.width / 2f) * 0.84f * activeRingPulse
+            val alphaScale = if (hasArtwork) 0.55f else 1f
+
+            drawCircle(
+                color = Color.White.copy(alpha = 0.16f * alphaScale),
+                radius = maxRadius,
+                center = centerOffset,
+                style = Stroke(width = 1.8.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.12f * alphaScale),
+                radius = maxRadius * 0.72f,
+                center = centerOffset,
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f * alphaScale),
+                radius = maxRadius * 0.48f,
+                center = centerOffset,
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+        }
+
+        // 4. Center music-note / equalizer logo ONLY when the song has no cover image
+        if (!hasArtwork) {
+            val circleSize = (64.dp * scale).coerceIn(52.dp, 74.dp)
+            Box(
+                modifier = Modifier
+                    .size(circleSize)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.45f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Default.Equalizer else Icons.Default.MusicNote,
+                    contentDescription = track?.displayTitle ?: "Music Art",
+                    tint = Color.White,
+                    modifier = Modifier.size(circleSize * 0.52f)
+                )
+            }
         }
     }
 }
@@ -1246,14 +1321,7 @@ private fun CurvedControlsRow(
                         )
                         .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = playButtonSize / 2)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                                )
-                            )
-                        )
+                        .background(GlassStyle.accentBrush())
                         .clickable(
                             interactionSource = playInteractionSource,
                             indication = null

@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -91,6 +92,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,6 +126,7 @@ import com.example.playback.AudioPlayerManager
 import com.example.playback.PlaybackState
 import com.example.ui.components.FancySelectionBottomBar
 import com.example.ui.components.FolderItemCard
+import com.example.ui.components.LiquidRubberTabSwitcher
 import com.example.ui.components.LoopifyLogo
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TrackItemCard
@@ -133,8 +137,12 @@ import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.LocalTouchEffect
+import com.example.ui.theme.TouchEffectMode
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.rubberCardJiggle
+import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
@@ -176,6 +184,11 @@ fun HomeScreen(
     val selectedTabIndex = pagerState.currentPage
     val allAudiosGridState = rememberLazyGridState()
     val foldersGridState = rememberLazyGridState()
+    val effectMode = LocalTouchEffect.current
+    val isAnimated = effectMode.isAnimated
+    var pageJiggleTrigger by remember { mutableIntStateOf(0) }
+    var pageJiggleDir by remember { mutableFloatStateOf(1f) }
+    var lastJiggledPage by remember { mutableIntStateOf(pagerState.currentPage) }
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
@@ -202,6 +215,11 @@ fun HomeScreen(
 
     LaunchedEffect(pagerState.currentPage) {
         onTabSelected(pagerState.currentPage)
+        if (pagerState.currentPage != lastJiggledPage) {
+            pageJiggleDir = if (pagerState.currentPage > lastJiggledPage) 1f else -1f
+            lastJiggledPage = pagerState.currentPage
+            if (isAnimated) pageJiggleTrigger += 1
+        }
         if (isMultiSelectMode) {
             isMultiSelectMode = false
             selectedTracks.clear()
@@ -770,75 +788,20 @@ fun HomeScreen(
                     )
                 }
 
-                // Sleek, compact frosted glass segmented pill tabs
+                // Sleek liquid-glass sliding rubber tab switcher (jiggles on BOTH click & swipe!)
                 if (!isMultiSelectMode) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = GlassStyle.cardBackground(),
-                        border = GlassStyle.luminousBorder(width = 1.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val allAudiosSelected = selectedTabIndex == 0
-                            Surface(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(0)
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (allAudiosSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                shadowElevation = if (allAudiosSelected) 4.dp else 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
-                                    .animatedGlassShimmer(enabled = allAudiosSelected, cornerRadius = 14.dp)
-                                    .testTag("tab_all_audios")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "All Audios",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (allAudiosSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (allAudiosSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                    LiquidRubberTabSwitcher(
+                        pagerState = pagerState,
+                        firstLabel = "All Audios",
+                        secondLabel = "Folders",
+                        onTabReselected = { tab ->
+                            if (isAnimated) {
+                                pageJiggleDir = if (tab == 1) 1f else -1f
+                                pageJiggleTrigger += 1
                             }
-
-                            val foldersSelected = selectedTabIndex == 1
-                            Surface(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(1)
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (foldersSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                shadowElevation = if (foldersSelected) 4.dp else 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
-                                    .animatedGlassShimmer(enabled = foldersSelected, cornerRadius = 14.dp)
-                                    .testTag("tab_folders")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "Folders",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (foldersSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (foldersSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp)
+                    )
                 }
             }
         },
@@ -934,6 +897,15 @@ fun HomeScreen(
                         )
                     )
                 )
+                .then(
+                    if (com.example.ui.theme.LocalTwinColor.current.enabled) {
+                        Modifier.background(
+                            com.example.ui.theme.LocalTwinColor.current.softWashBrush(alpha = 0.14f)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(padding)
         ) {
             AnimatedGlassBackdrop()
@@ -948,6 +920,48 @@ fun HomeScreen(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
+                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                    .coerceIn(-1f, 1f)
+                val absOffset = kotlin.math.abs(pageOffset)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            when (effectMode) {
+                                TouchEffectMode.JIGGLE -> {
+                                    scaleX = 1f - (0.045f * absOffset)
+                                    scaleY = 1f - (0.03f * absOffset)
+                                    rotationZ = pageOffset * 2.2f
+                                    alpha = 1f - (0.20f * absOffset)
+                                }
+                                TouchEffectMode.PULSE -> {
+                                    val s = 1f - (0.035f * absOffset)
+                                    scaleX = s
+                                    scaleY = s
+                                    rotationZ = 0f
+                                    alpha = 1f - (0.22f * absOffset)
+                                }
+                                TouchEffectMode.GLOW -> {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    rotationZ = 0f
+                                    alpha = 1f - (0.38f * absOffset)
+                                }
+                                TouchEffectMode.SNAP -> {
+                                    scaleX = 1f - (0.02f * absOffset)
+                                    scaleY = 1f - (0.02f * absOffset)
+                                    rotationZ = 0f
+                                    alpha = 1f - (0.14f * absOffset)
+                                }
+                                TouchEffectMode.STATIC -> {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    rotationZ = 0f
+                                    alpha = 1f
+                                }
+                            }
+                        }
+                ) {
                 if (page == 0) {
                     // All Audios Tab
                     if (filteredTracks.isEmpty()) {
@@ -1028,10 +1042,10 @@ fun HomeScreen(
                                 }
                             }
 
-                            items(
+                            itemsIndexed(
                                 items = filteredTracks,
-                                key = { "${it.uri}_${it.id}" }
-                            ) { track ->
+                                key = { _, track -> "${track.uri}_${track.id}" }
+                            ) { index, track ->
                                 val isCurrent = playbackState.currentTrack?.uri == track.uri
                                 val isSelected = selectedTracks.any { it.uri == track.uri }
 
@@ -1041,6 +1055,11 @@ fun HomeScreen(
                                     isCurrentTrack = isCurrent,
                                     isSelectionMode = isMultiSelectMode,
                                     isSelected = isSelected,
+                                    modifier = Modifier.rubberCardJiggle(
+                                        trigger = pageJiggleTrigger,
+                                        staggerIndex = index,
+                                        direction = pageJiggleDir
+                                    ),
                                     onClick = {
                                         if (isMultiSelectMode) {
                                             if (isSelected) {
@@ -1055,7 +1074,9 @@ fun HomeScreen(
                                             } else if (!playbackState.isPlaying) {
                                                 playerManager.play()
                                             }
-                                            onOpenNowPlaying()
+                                            coroutineScope.runAfterJiggle(delayMs = 155L) {
+                                                onOpenNowPlaying()
+                                            }
                                         }
                                     },
                                     onLongClick = {
@@ -1065,7 +1086,9 @@ fun HomeScreen(
                                         }
                                     },
                                     onOptionsClick = {
-                                        selectedTrackForOptions = track
+                                        coroutineScope.runAfterJiggle(delayMs = 145L) {
+                                            selectedTrackForOptions = track
+                                        }
                                     },
                                     onSelectionToggle = { checked ->
                                         if (checked) {
@@ -1106,22 +1129,31 @@ fun HomeScreen(
                                 )
                             }
 
-                            items(
+                            itemsIndexed(
                                 items = filteredUserFolders,
-                                key = { "user_${it.id}" }
-                            ) { folder ->
+                                key = { _, folder -> "user_${folder.id}" }
+                            ) { index, folder ->
                                 FolderItemCard(
                                     name = folder.name,
                                     trackCount = folder.tracks.size,
                                     isUserFolder = true,
+                                    modifier = Modifier.rubberCardJiggle(
+                                        trigger = pageJiggleTrigger,
+                                        staggerIndex = index,
+                                        direction = pageJiggleDir
+                                    ),
                                     onClick = {
-                                        onOpenFolderDetail(folder)
+                                        coroutineScope.runAfterJiggle(delayMs = 155L) {
+                                            onOpenFolderDetail(folder)
+                                        }
                                     },
                                     onLongClick = {
                                         selectedFolderForOptions = folder.name to true
                                     },
                                     onOptionsClick = {
-                                        selectedFolderForOptions = folder.name to true
+                                        coroutineScope.runAfterJiggle(delayMs = 145L) {
+                                            selectedFolderForOptions = folder.name to true
+                                        }
                                     },
                                     onQuickPlayClick = {
                                         if (folder.tracks.isNotEmpty()) {
@@ -1145,14 +1177,19 @@ fun HomeScreen(
                                 )
                             }
 
-                            items(
+                            itemsIndexed(
                                 items = filteredDeviceFolderList,
-                                key = { "device_${it.first}" }
-                            ) { (folderName, folderTracks) ->
+                                key = { _, pair -> "device_${pair.first}" }
+                            ) { index, (folderName, folderTracks) ->
                                 FolderItemCard(
                                     name = folderName,
                                     trackCount = folderTracks.size,
                                     isUserFolder = false,
+                                    modifier = Modifier.rubberCardJiggle(
+                                        trigger = pageJiggleTrigger,
+                                        staggerIndex = filteredUserFolders.size + index,
+                                        direction = pageJiggleDir
+                                    ),
                                     onClick = {
                                         val syntheticFolder = UserFolder(
                                             id = -1,
@@ -1160,13 +1197,17 @@ fun HomeScreen(
                                             createdAt = System.currentTimeMillis(),
                                             tracks = folderTracks
                                         )
-                                        onOpenFolderDetail(syntheticFolder)
+                                        coroutineScope.runAfterJiggle(delayMs = 155L) {
+                                            onOpenFolderDetail(syntheticFolder)
+                                        }
                                     },
                                     onLongClick = {
                                         selectedFolderForOptions = folderName to false
                                     },
                                     onOptionsClick = {
-                                        selectedFolderForOptions = folderName to false
+                                        coroutineScope.runAfterJiggle(delayMs = 145L) {
+                                            selectedFolderForOptions = folderName to false
+                                        }
                                     },
                                     onQuickPlayClick = {
                                         if (folderTracks.isNotEmpty()) {
@@ -1190,6 +1231,7 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(100.dp))
                         }
                     }
+                }
                 }
             }
         }

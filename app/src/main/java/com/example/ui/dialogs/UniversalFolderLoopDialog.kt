@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,7 @@ import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
+import com.example.ui.theme.runAfterJiggle
 
 private const val MAX_LOOP_COUNT = 9999
 
@@ -95,6 +97,7 @@ fun UniversalFolderLoopDialog(
     val initialCount = if (isLoopCurrentlyActive && activeTargetCount > 0) activeTargetCount else 3
     var countText by remember { mutableStateOf(initialCount.toString()) }
     var loopAllShuffle by remember { mutableStateOf(initialShuffle) }
+    val jiggleScope = rememberCoroutineScope()
 
     val parsedCount = countText.toIntOrNull()?.coerceIn(1, MAX_LOOP_COUNT)
     val effectiveCount = parsedCount ?: 1
@@ -327,6 +330,8 @@ fun UniversalFolderLoopDialog(
 
             // Step 3: Shuffle Row (Enabled for Loop All, Locked Off for One by One)
             Surface(
+                onClick = { if (!isOneByOne) loopAllShuffle = !loopAllShuffle },
+                enabled = !isOneByOne,
                 shape = RoundedCornerShape(16.dp),
                 color = if (isOneByOne) {
                     GlassStyle.cardBackground().copy(alpha = 0.45f)
@@ -337,7 +342,14 @@ fun UniversalFolderLoopDialog(
                     width = if (!isOneByOne && loopAllShuffle) 1.3.dp else 1.dp,
                     isHighlighted = !isOneByOne && loopAllShuffle
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bouncyGlassTouch(
+                        scaleDown = if (isOneByOne) 1f else 0.89f,
+                        cornerRadius = 16.dp,
+                        enableGlassFlash = !isOneByOne
+                    )
+                    .testTag("folder_loop_shuffle_row")
             ) {
                 Row(
                     modifier = Modifier
@@ -384,7 +396,13 @@ fun UniversalFolderLoopDialog(
                             checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                             checkedTrackColor = MaterialTheme.colorScheme.primary
                         ),
-                        modifier = Modifier.testTag("folder_loop_shuffle_switch")
+                        modifier = Modifier
+                            .bouncyGlassTouch(
+                                scaleDown = if (isOneByOne) 1f else 0.80f,
+                                cornerRadius = 18.dp,
+                                enableGlassFlash = !isOneByOne
+                            )
+                            .testTag("folder_loop_shuffle_switch")
                     )
                 }
             }
@@ -427,13 +445,17 @@ fun UniversalFolderLoopDialog(
                 if (isLoopCurrentlyActive) {
                     TextButton(
                         onClick = {
-                            onStopLoop()
-                            onDismiss()
+                            jiggleScope.runAfterJiggle {
+                                onStopLoop()
+                                onDismiss()
+                            }
                         },
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         ),
-                        modifier = Modifier.testTag("folder_loop_stop_button")
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                            .testTag("folder_loop_stop_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Stop,
@@ -445,8 +467,10 @@ fun UniversalFolderLoopDialog(
                     }
                 } else {
                     TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("folder_loop_cancel_button")
+                        onClick = { jiggleScope.runAfterJiggle { onDismiss() } },
+                        modifier = Modifier
+                            .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                            .testTag("folder_loop_cancel_button")
                     ) {
                         Text("Cancel")
                     }
@@ -455,12 +479,12 @@ fun UniversalFolderLoopDialog(
                 Button(
                     onClick = {
                         val finalCount = parsedCount ?: return@Button
-                        onStartLoop(
-                            selectedMode,
-                            finalCount,
-                            if (isOneByOne) false else loopAllShuffle
-                        )
-                        onDismiss()
+                        val modeToStart = selectedMode
+                        val shuffleToUse = if (isOneByOne) false else loopAllShuffle
+                        jiggleScope.runAfterJiggle {
+                            onStartLoop(modeToStart, finalCount, shuffleToUse)
+                            onDismiss()
+                        }
                     },
                     enabled = isCountValid,
                     shape = RoundedCornerShape(14.dp),
@@ -470,7 +494,7 @@ fun UniversalFolderLoopDialog(
                     ),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
                     modifier = Modifier
-                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                        .bouncyGlassTouch(scaleDown = 0.86f, cornerRadius = 14.dp)
                         .testTag("folder_loop_start_button")
                 ) {
                     Icon(

@@ -108,6 +108,8 @@ class DualListenManager(
     private var hostCurrentTrack: AudioTrack? = null
     private var hostCurrentSeq: Long = 0L
     private var hostHeartbeatJob: Job? = null
+    private var hostStreamJob: Job? = null
+    private var hostStreamPlanner: SegmentStreamPlanner? = null
     private val openHostPfds = ConcurrentHashMap<Long, ParcelFileDescriptor>()
     private val pendingHostFileEndpoints = ConcurrentHashMap<Long, MutableSet<String>>()
 
@@ -119,6 +121,7 @@ class DualListenManager(
     private val completedFileIds = ConcurrentHashMap.newKeySet<Long>()
     private var activeMeta: SyncMessage.TrackMeta? = null
     private var activeLocalAudioFile: File? = null
+    private var activeChunkBuffer: ChunkStreamBuffer? = null
     private var lastPlaybackUpdate: SyncMessage.PlaybackUpdate? = null
     private var isLocalStreamPrepared: Boolean = false
     private var targetHostEndpointOnConnect: String? = null
@@ -696,6 +699,13 @@ class DualListenManager(
             when (payload.type) {
                 Payload.Type.BYTES -> {
                     val bytes = payload.asBytes() ?: return
+                    if (AudioChunkCodec.isAudioChunkPacket(bytes)) {
+                        if (_uiState.value.role == DualListenRole.LISTENER) {
+                            val frame = AudioChunkCodec.decode(bytes) ?: return
+                            handleIncomingChunkFrame(frame)
+                        }
+                        return
+                    }
                     val msg = DualListenCodec.decode(bytes) ?: return
                     handleIncomingMessage(endpointId, msg)
                 }
@@ -820,6 +830,8 @@ class DualListenManager(
             }
             "SEEK" -> {
                 if (hostCurrentSeq > 0L) {
+                    val currentDur = hostCurrentTrack?.durationMs ?: playerManager.state.value.durationMs
+                    hostStreamPlanner?.prioritizePosition(positionMs, currentDur, windowSegments = 2)
                     broadcastPlaybackUpdate(
                         DualListenCodec.ACTION_SEEK,
                         positionMs,
@@ -863,17 +875,36 @@ class DualListenManager(
     ) {
         if (endpoints.isEmpty()) return
         val speed = playerManager.state.value.playbackSpeed
-        scope.launch(Dispatchers.IO) {
+        hostStreamJob?.cancel()
+        hostStreamPlanner = null
+
+        hostStreamJob = scope.launch(Dispatchers.IO) {
+            var pfd: ParcelFileDescriptor? = null
+            var raf: java.io.RandomAccessFile? = null
+            var tempHostCacheFile: File? = null
             try {
-                val pfd = appContext.contentResolver.openFileDescriptor(track.uri, "r") ?: return@launch
-                val filePayload = Payload.fromFile(pfd)
-                openHostPfds[filePayload.id] = pfd
-                pendingHostFileEndpoints[filePayload.id] = ConcurrentHashMap.newKeySet<String>().apply {
-                    addAll(endpoints)
+                pfd = appContext.contentResolver.openFileDescriptor(track.uri, "r") ?: return@launch
+                val fileSize = pfd.statSize.coerceAtLeast(0L)
+                if (fileSize <= 0L || fileSize > AudioChunkCodec.MAX_TRACK_SIZE_BYTES) {
+                    Log.w(TAG, "Track size unavailable/too large ($fileSize); skipping stream")
+                    return@launch
                 }
 
-                val fileSize = pfd.statSize.coerceAtLeast(0L)
                 val ext = resolveExtension(track.uri)
+                val segmentBytes = SegmentStreamPlanner.computeSegmentBytes(fileSize, track.durationMs)
+                val targetStartOffset = SegmentStreamPlanner.estimateOffsetForPosition(
+                    positionMs = positionMs,
+                    durationMs = track.durationMs,
+                    totalSize = fileSize
+                )
+
+                val planner = SegmentStreamPlanner(totalSize = fileSize, segmentBytes = segmentBytes)
+                if (targetStartOffset > 0L) {
+                    planner.prioritizeByteOffset(targetStartOffset, windowSegments = 2)
+                }
+                hostStreamPlanner = planner
+
+                // Send instant TrackMeta packet FIRST so listeners cancel any old stream immediately.
                 val meta = SyncMessage.TrackMeta(
                     trackSeq = seq,
                     title = track.displayTitle,
@@ -881,19 +912,87 @@ class DualListenManager(
                     durationMs = track.durationMs,
                     fileExt = ext,
                     fileSize = fileSize,
-                    filePayloadId = filePayload.id,
+                    filePayloadId = seq,
                     positionMs = positionMs,
                     isPlaying = isPlaying,
                     speed = speed,
-                    sentAtHostMs = System.currentTimeMillis()
+                    sentAtHostMs = System.currentTimeMillis(),
+                    segmentBytes = segmentBytes,
+                    streamMode = true,
+                    targetStartOffset = targetStartOffset
                 )
-                val metaPayload = Payload.fromBytes(DualListenCodec.encode(meta))
+                connectionsClient.sendPayload(endpoints, Payload.fromBytes(DualListenCodec.encode(meta)))
 
-                // Send metadata first so listeners know the exact trackSeq & payload ID
-                connectionsClient.sendPayload(endpoints, metaPayload)
-                connectionsClient.sendPayload(endpoints, filePayload)
+                // Read track cleanly by random-access offsets so mid-song seeks jump immediately.
+                val tempStreamFile = if (track.uri.scheme == "file") {
+                    track.uri.path?.let { java.io.File(it) }?.takeIf { it.exists() }
+                } else {
+                    null
+                }
+                val sourceFile = tempStreamFile ?: run {
+                    // Copy content:// FD once into a fast local cache file for seekable segment reads.
+                    val cacheCopy = File(dualListenCacheDir, "host_src_$seq.$ext")
+                    tempHostCacheFile = cacheCopy
+                    ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                        FileOutputStream(cacheCopy).use { out ->
+                            input.copyTo(out, bufferSize = 32 * 1024)
+                        }
+                    }
+                    pfd = null
+                    cacheCopy
+                }
+                raf = java.io.RandomAccessFile(sourceFile, "r")
+
+                val frameBuf = ByteArray(AudioChunkCodec.MAX_DATA_BYTES)
+                var segmentsSent = 0
+
+                while (isActive && seq == hostCurrentSeq) {
+                    val segIdx = planner.nextSegment() ?: break
+                    val activeRecipients = _uiState.value.connectedListeners.map { it.endpointId }
+                    if (activeRecipients.isEmpty()) break
+
+                    val segStart = planner.segmentStartOffset(segIdx)
+                    val segEnd = planner.segmentEndOffset(segIdx)
+                    var cursor = segStart
+
+                    while (cursor < segEnd && isActive && seq == hostCurrentSeq) {
+                        val toRead = minOf(AudioChunkCodec.MAX_DATA_BYTES.toLong(), segEnd - cursor).toInt()
+                        raf.seek(cursor)
+                        val read = raf.read(frameBuf, 0, toRead)
+                        if (read <= 0) break
+
+                        val data = if (read == frameBuf.size) frameBuf.copyOf() else frameBuf.copyOf(read)
+                        val isLastInSeg = (cursor + read) >= segEnd
+                        val frame = AudioChunkFrame(
+                            trackSeq = seq,
+                            segmentIndex = segIdx,
+                            offset = cursor,
+                            totalSize = fileSize,
+                            isLastInSegment = isLastInSeg,
+                            data = data
+                        )
+                        connectionsClient.sendPayload(
+                            activeRecipients,
+                            Payload.fromBytes(AudioChunkCodec.encode(frame))
+                        )
+                        cursor += read
+
+                        // Burst first 5-second chunk (and initial target chunk) at full speed;
+                        // pace background frames gently so PLAY/PAUSE/SEEK/TRACK never stall.
+                        if (segmentsSent >= if (targetStartOffset > 0L) 2 else 1) {
+                            delay(SegmentStreamPlanner.BACKGROUND_FRAME_PACE_MS)
+                        }
+                    }
+                    segmentsSent++
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Failed sending track to listeners", e)
+                Log.e(TAG, "Failed streaming track chunks to listeners", e)
+            } finally {
+                try { raf?.close() } catch (_: Exception) {}
+                try { pfd?.close() } catch (_: Exception) {}
+                try { tempHostCacheFile?.delete() } catch (_: Exception) {}
             }
         }
     }
@@ -916,7 +1015,7 @@ class DualListenManager(
         hostHeartbeatJob?.cancel()
         hostHeartbeatJob = scope.launch {
             while (isActive && _uiState.value.role == DualListenRole.HOST) {
-                delay(2000L)
+                delay(1500L)
                 val ps = playerManager.state.value
                 val readyEndpoints = _uiState.value.connectedListeners
                     .filter { it.isReady }
@@ -991,6 +1090,9 @@ class DualListenManager(
                 if (_uiState.value.role != DualListenRole.LISTENER) return
                 if (!seqGuard.acceptIncoming(msg.trackSeq)) return
 
+                // Immediately cancel & clean up any previous song buffer so mid-song switches are instant.
+                activeChunkBuffer?.closeAndDelete()
+                activeChunkBuffer = null
                 activeMeta = msg
                 isLocalStreamPrepared = false
                 lastPlaybackUpdate = SyncMessage.PlaybackUpdate(
@@ -1001,7 +1103,7 @@ class DualListenManager(
                     speed = msg.speed,
                     sentAtHostMs = msg.sentAtHostMs
                 )
-                pendingMetaByPayloadId[msg.filePayloadId] = msg
+
                 _uiState.update {
                     it.copy(
                         currentTrackTitle = msg.title,
@@ -1010,7 +1112,30 @@ class DualListenManager(
                         transferProgress = 0f
                     )
                 }
-                // Check if the file already finished arriving before this metadata packet
+
+                if (msg.streamMode && msg.fileSize > 0L) {
+                    val segBytes = if (msg.segmentBytes > 0L) {
+                        msg.segmentBytes
+                    } else {
+                        SegmentStreamPlanner.computeSegmentBytes(msg.fileSize, msg.durationMs)
+                    }
+                    val targetFile = File(
+                        dualListenCacheDir,
+                        DualListenPolicy.safeCacheFileName(msg.trackSeq, msg.fileExt)
+                    )
+                    activeLocalAudioFile = targetFile
+                    activeChunkBuffer = ChunkStreamBuffer(
+                        trackSeq = msg.trackSeq,
+                        totalSize = msg.fileSize,
+                        segmentBytes = segBytes,
+                        targetStartOffset = msg.targetStartOffset,
+                        backingFile = targetFile
+                    )
+                    return
+                }
+
+                // Legacy Payload.Type.FILE fallback for older peers
+                pendingMetaByPayloadId[msg.filePayloadId] = msg
                 if (completedFileIds.contains(msg.filePayloadId)) {
                     val alreadyHere = completedFileByPayloadId.remove(msg.filePayloadId)
                     if (alreadyHere != null) {
@@ -1030,6 +1155,11 @@ class DualListenManager(
                     applyPlaybackUpdate(msg)
                 }
             }
+            is SyncMessage.ChunkRequest -> {
+                if (_uiState.value.role == DualListenRole.HOST && msg.trackSeq == hostCurrentSeq) {
+                    hostStreamPlanner?.prioritizeByteOffset(msg.byteOffset, windowSegments = 2)
+                }
+            }
             is SyncMessage.Kick -> {
                 if (_uiState.value.role == DualListenRole.LISTENER) {
                     val reason = msg.reason.ifBlank { "Disconnected" }
@@ -1038,6 +1168,64 @@ class DualListenManager(
                         playerManager.stop()
                     }
                     _uiState.update { it.copy(errorMessage = reason) }
+                }
+            }
+        }
+    }
+
+    private fun handleIncomingChunkFrame(frame: AudioChunkFrame) {
+        if (!seqGuard.isCurrent(frame.trackSeq)) return
+        val buffer = activeChunkBuffer ?: return
+        val meta = activeMeta ?: return
+        if (buffer.trackSeq != frame.trackSeq) return
+
+        val wrote = buffer.writeFrame(frame)
+        if (!wrote) return
+
+        if (!isLocalStreamPrepared) {
+            val initProgress = buffer.initialBufferProgress()
+            _uiState.update { it.copy(transferProgress = initProgress) }
+
+            if (buffer.isInitialBufferReady()) {
+                isLocalStreamPrepared = true
+                val latest = lastPlaybackUpdate
+                val startPlaying = latest?.isPlaying ?: meta.isPlaying
+                val speed = latest?.speed ?: meta.speed
+                val reportedPos = latest?.positionMs ?: meta.positionMs
+                val sentAt = latest?.sentAtHostMs ?: meta.sentAtHostMs
+                val startPos = SyncDriftController.computeExpectedHostPosition(
+                    reportedPositionMs = reportedPos,
+                    sentAtHostMs = sentAt,
+                    currentHostNowMs = clockEstimator.hostNowMs(System.currentTimeMillis()),
+                    isPlaying = startPlaying,
+                    speed = speed,
+                    durationMs = meta.durationMs
+                )
+
+                val hostId = connectedHostEndpointId
+                val factory = ProgressiveChunkDataSource.Factory(
+                    buffer = buffer,
+                    onMissingRange = { missingSeq, missingOffset ->
+                        hostId?.let { id ->
+                            sendMessage(id, SyncMessage.ChunkRequest(missingSeq, missingOffset))
+                        }
+                    }
+                )
+
+                playerManager.setPlaybackSpeed(speed)
+                playerManager.playRemoteChunkStream(
+                    dataSourceFactory = factory,
+                    streamId = "${meta.trackSeq}",
+                    title = meta.title,
+                    artist = meta.artist,
+                    durationMs = meta.durationMs,
+                    startPositionMs = startPos,
+                    autoPlay = startPlaying
+                )
+                _uiState.update { it.copy(transferProgress = null, isHostPlaying = startPlaying) }
+
+                hostId?.let { id ->
+                    sendMessage(id, SyncMessage.ListenerReady(meta.trackSeq))
                 }
             }
         }
@@ -1138,8 +1326,7 @@ class DualListenManager(
 
         if (update.action == DualListenCodec.ACTION_STOP) {
             playerManager.resetMicroSyncCorrection()
-            if (ps.isPlaying) playerManager.togglePlayPause()
-            playerManager.seekTo(0L)
+            playerManager.stopRemote()
             return
         }
 
@@ -1148,21 +1335,21 @@ class DualListenManager(
         }
 
         if (update.isPlaying && !ps.isPlaying) {
-            playerManager.seekTo(expectedPos)
+            playerManager.seekToRemote(expectedPos)
             playerManager.resetMicroSyncCorrection()
-            playerManager.togglePlayPause()
+            playerManager.setRemotePlaying(true)
             return
         }
         if (!update.isPlaying && ps.isPlaying) {
             playerManager.resetMicroSyncCorrection()
-            playerManager.togglePlayPause()
-            playerManager.seekTo(expectedPos)
+            playerManager.setRemotePlaying(false)
+            playerManager.seekToRemote(expectedPos)
             return
         }
 
         if (update.action == DualListenCodec.ACTION_SEEK) {
             playerManager.resetMicroSyncCorrection()
-            playerManager.seekTo(expectedPos)
+            playerManager.seekToRemote(expectedPos)
             return
         }
 
@@ -1171,7 +1358,7 @@ class DualListenManager(
             is SyncDriftController.Action.MicroAdjust -> playerManager.applyMicroSyncCorrection(action.multiplier)
             is SyncDriftController.Action.HardSeek -> {
                 playerManager.resetMicroSyncCorrection()
-                playerManager.seekTo(action.targetPositionMs)
+                playerManager.seekToRemote(action.targetPositionMs)
             }
         }
     }
@@ -1235,8 +1422,13 @@ class DualListenManager(
     private fun stopAllInternal(keepError: Boolean) {
         hostHeartbeatJob?.cancel()
         hostHeartbeatJob = null
+        hostStreamJob?.cancel()
+        hostStreamJob = null
+        hostStreamPlanner = null
         listenerPingJob?.cancel()
         listenerPingJob = null
+        activeChunkBuffer?.closeAndDelete()
+        activeChunkBuffer = null
         connectedHostEndpointId = null
         targetHostEndpointOnConnect = null
         pendingQrTargetCode = null

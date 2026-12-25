@@ -41,6 +41,14 @@ enum class ThemeAccent(
     TEAL("Mint Teal", Color(0xFF14B8A6), Color(0xFFCCFBF1)),
     CRIMSON("Ruby Red", Color(0xFFE11D48), Color(0xFFFFE4E6)),
     SLATE("Graphite Slate", Color(0xFF475569), Color(0xFFE2E8F0)),
+    NEON_LIME("Neon Lime", Color(0xFF84CC16), Color(0xFFECFCCB)),
+    NEON_PINK("Neon Pink", Color(0xFFFF2D95), Color(0xFFFFE0EF)),
+    ELECTRIC_BLUE("Electric Blue", Color(0xFF00D4FF), Color(0xFFD6F7FF)),
+    CYBER_PURPLE("Cyber Violet", Color(0xFFB517FF), Color(0xFFF3DCFF)),
+    NEON_YELLOW("Neon Yellow", Color(0xFFEAB308), Color(0xFFFEF9C3)),
+    AQUA_MINT("Aqua Mint", Color(0xFF00E5A3), Color(0xFFD1FFF0)),
+    SOLAR_FLARE("Solar Flare", Color(0xFFFF5E1A), Color(0xFFFFE5D9)),
+    LAVENDER("Soft Lavender", Color(0xFFA78BFA), Color(0xFFEDE9FE)),
     NONE("None", Color(0xFF94A3B8), Color(0xFFE5E7EB))
 }
 
