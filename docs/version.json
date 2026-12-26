@@ -1,10 +1,10 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6",
+  "versionCode": 8,
+  "versionName": "1.7",
   "releaseDate": "25/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18548659,
+  "sizeBytes": 18597991,
   "sizeLabel": "17.7 MB",
-  "sha256": "b9828f5e4e21c3c65786bf6e96d3b0bf1570c8008f1b10a63377f851e72bfa20",
-  "changelog": "• 5 touch & motion effects in Appearance (Jiggle, Pulse, Glow, Snap Pop, and Static) — each with its own unique icon\n• Twin dual-color gradient theme mode with 8 new neon & vibrant colors (20 total) — tap Twin again to turn off to None, no accidental double-tap reset\n• Now Playing displays song cover art & embedded album images inside the center frame with full pulsing glow effects\n• Staggered tab, swipe, and card animations synced across All Audios, Folders, dialogs, and controls\n• Dual Listen 5-second chunked streaming with instant Play, Pause, Seek, and Skip commands\n• In-app Check for Update directly from eertlab.in (updates in place — keeps all custom folders & settings)"
+  "sha256": "7afefd812f0265e1c88419f2aa1639a5a4778a256c8e8344d4aeaf12581c48e4",
+  "changelog": "• Voice Commands (Beta) mic inside the Search Bar — play songs, repeat N times & stop, and smart folder loop chooser\n• Appearance organized into 4 clean sections: Theme Mode, Accent Color, Effects, and Logo & Opening\n• Fresh installs now start with Static effect (existing updates keep their preference)\n• Dual Listen setup checklist for Wi-Fi & Bluetooth before nearby pairing\n• Improved song cover art loading & stability fixes\n• In-app Check for Update directly from eertlab.in (updates in place — keeps all custom folders & settings)"
 }
