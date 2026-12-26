@@ -87,6 +87,52 @@ class DualListenManager(
                 ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
             }
         }
+
+        fun hasBluetoothHardware(context: Context): Boolean {
+            return try {
+                val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                btManager?.adapter != null
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isBluetoothEnabled(context: Context): Boolean {
+            return try {
+                val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                val adapter = btManager?.adapter ?: return false
+                adapter.isEnabled
+            } catch (_: SecurityException) {
+                true
+            } catch (_: Exception) {
+                true
+            }
+        }
+
+        fun isWifiEnabled(context: Context): Boolean {
+            return try {
+                val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                wifiManager?.isWifiEnabled ?: true
+            } catch (_: Exception) {
+                true
+            }
+        }
+
+        private fun isLocationEnabled(context: Context): Boolean {
+            return try {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                    ?: return true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    lm.isLocationEnabled
+                } else {
+                    @Suppress("DEPRECATION")
+                    lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ||
+                        lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+                }
+            } catch (_: Exception) {
+                true
+            }
+        }
     }
 
     private val appContext = context.applicationContext
@@ -174,29 +220,9 @@ class DualListenManager(
     }
 
     private fun checkRadioState(): RadioState {
-        val btAdapter = try {
-            val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-            btManager?.adapter
-        } catch (_: Exception) {
-            null
-        } ?: return RadioState.NO_BLUETOOTH_HARDWARE
-
-        val isBtEnabled = try {
-            btAdapter.isEnabled
-        } catch (_: SecurityException) {
-            // Permission checked separately; don't block if OEM restricts reading state
-            true
-        }
-        if (!isBtEnabled) return RadioState.BLUETOOTH_OFF
-
-        val isWifiEnabled = try {
-            val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            wifiManager?.isWifiEnabled ?: true
-        } catch (_: Exception) {
-            true
-        }
-        if (!isWifiEnabled) return RadioState.WIFI_OFF
-
+        if (!hasBluetoothHardware(appContext)) return RadioState.NO_BLUETOOTH_HARDWARE
+        if (!isBluetoothEnabled(appContext)) return RadioState.BLUETOOTH_OFF
+        if (!isWifiEnabled(appContext)) return RadioState.WIFI_OFF
         return RadioState.READY
     }
 
@@ -1489,6 +1515,9 @@ class DualListenManager(
     }
 
     private fun friendlyError(e: Exception, fallback: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isLocationEnabled(appContext)) {
+            return "On older Android, turn on Location so Bluetooth & Wi-Fi can find nearby phones—your location is never used or saved."
+        }
         if (e is ApiException) {
             return when (e.statusCode) {
                 ConnectionsStatusCodes.STATUS_RADIO_ERROR -> "Please turn on Bluetooth & Wi-Fi to connect."

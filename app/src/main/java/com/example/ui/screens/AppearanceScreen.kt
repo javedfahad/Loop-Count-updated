@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +29,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
@@ -45,6 +54,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +80,33 @@ import com.example.ui.theme.TouchEffectMode
 import com.example.ui.theme.TwinColorConfig
 import com.example.ui.theme.bouncyGlassTouch
 
+private enum class AppearanceSection(val title: String) {
+    THEME_MODE("Theme Mode"),
+    ACCENT_COLOR("Accent Color"),
+    EFFECTS("Effects"),
+    LOGO_OPENING("Logo & Opening")
+}
+
+private fun effectModeIcon(mode: TouchEffectMode): ImageVector = when (mode) {
+    TouchEffectMode.JIGGLE -> Icons.Default.Vibration
+    TouchEffectMode.PULSE -> Icons.Default.RadioButtonChecked
+    TouchEffectMode.GLOW -> Icons.Default.Flare
+    TouchEffectMode.SNAP -> Icons.Default.Bolt
+    TouchEffectMode.STATIC -> Icons.Default.RadioButtonUnchecked
+}
+
+private fun themeModeIcon(mode: ThemeMode): ImageVector = when (mode) {
+    ThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
+    ThemeMode.LIGHT -> Icons.Default.LightMode
+    ThemeMode.DARK -> Icons.Default.DarkMode
+}
+
+private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "System Default"
+    ThemeMode.LIGHT -> "Light"
+    ThemeMode.DARK -> "Dark"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceScreen(
@@ -82,25 +119,33 @@ fun AppearanceScreen(
     onClearCache: () -> Unit = {},
     currentBrandStyle: BrandStyle = BrandStyle.ENHANCED,
     onBrandStyleSelected: (BrandStyle) -> Unit = {},
-    currentEffectMode: TouchEffectMode = TouchEffectMode.JIGGLE,
+    currentEffectMode: TouchEffectMode = TouchEffectMode.STATIC,
     onEffectModeSelected: (TouchEffectMode) -> Unit = {},
     onReplaySplash: () -> Unit = {},
     onBack: () -> Unit
 ) {
+    var activeSection by remember { mutableStateOf<AppearanceSection?>(null) }
     var activeTwinSlot by remember { mutableIntStateOf(0) }
+
+    BackHandler(enabled = activeSection != null) {
+        activeSection = null
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "Appearance",
+                        text = activeSection?.title ?: "Appearance",
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 },
                 navigationIcon = {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            if (activeSection != null) activeSection = null else onBack()
+                        },
                         modifier = Modifier
                             .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 20.dp)
                             .testTag("appearance_back_button")
@@ -125,272 +170,502 @@ fun AppearanceScreen(
         ) {
             AnimatedGlassBackdrop(intensity = 0.8f)
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Section 1: Theme Mode
-                AppearanceSectionLabel(text = "THEME MODE")
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ThemeModeCard(
-                        title = "System Default",
-                        subtitle = "Follows phone settings",
-                        icon = Icons.Default.SettingsBrightness,
-                        isSelected = currentThemeMode == ThemeMode.SYSTEM,
-                        onClick = { onThemeModeSelected(ThemeMode.SYSTEM) },
-                        testTag = "theme_mode_system"
-                    )
-                    ThemeModeCard(
-                        title = "Light",
-                        subtitle = "Bright, clean frosted glass style",
-                        icon = Icons.Default.LightMode,
-                        isSelected = currentThemeMode == ThemeMode.LIGHT,
-                        onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
-                        testTag = "theme_mode_light"
-                    )
-                    ThemeModeCard(
-                        title = "Dark",
-                        subtitle = "Deep night glass contrast",
-                        icon = Icons.Default.DarkMode,
-                        isSelected = currentThemeMode == ThemeMode.DARK,
-                        onClick = { onThemeModeSelected(ThemeMode.DARK) },
-                        testTag = "theme_mode_dark"
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(28.dp))
-
-                // Section 2: Accent Color (None + Twin dual-color + 20 colors in a clean 2-column grid)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            AnimatedContent(
+                targetState = activeSection,
+                transitionSpec = {
+                    if (targetState != null && initialState == null) {
+                        (slideInHorizontally(tween(220)) { it / 5 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(200)) { -it / 6 } + fadeOut(tween(140)))
+                    } else {
+                        (slideInHorizontally(tween(220)) { -it / 5 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(140)))
+                    }
+                },
+                label = "appearance_section_transition"
+            ) { section ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    AppearanceSectionLabel(text = "ACCENT COLOR")
-                    Text(
-                        text = when {
-                            currentTwinColor.enabled -> "Twin active"
-                            currentAccent == ThemeAccent.NONE -> "No color"
-                            else -> "Pick your color"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Dedicated "None" button for users who prefer zero accent color
-                ThemeModeCard(
-                    title = "None",
-                    subtitle = "No accent color — clean neutral look",
-                    icon = Icons.Default.Block,
-                    isSelected = !currentTwinColor.enabled && currentAccent == ThemeAccent.NONE,
-                    onClick = { onAccentSelected(ThemeAccent.NONE) },
-                    testTag = "accent_none"
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Dedicated "Twin" dual-color button (tapping again turns Twin OFF and resets to None)
-                TwinColorToggleCard(
-                    twinConfig = currentTwinColor,
-                    onClick = {
-                        if (currentTwinColor.enabled) {
-                            onTwinColorChanged(currentTwinColor.copy(enabled = false))
-                            onAccentSelected(ThemeAccent.NONE)
-                        } else {
-                            val initialFirst = if (currentAccent != ThemeAccent.NONE) {
-                                currentAccent
-                            } else {
-                                currentTwinColor.firstColor
-                            }
-                            val initialSecond = if (currentTwinColor.secondColor != initialFirst) {
-                                currentTwinColor.secondColor
-                            } else {
-                                ThemeAccent.ELECTRIC_BLUE
-                            }
-                            onTwinColorChanged(
-                                currentTwinColor.copy(
-                                    enabled = true,
-                                    firstColor = initialFirst,
-                                    secondColor = initialSecond
-                                )
-                            )
-                        }
-                    },
-                    testTag = "accent_twin"
-                )
-
-                // Inline Twin Color dual-slot selector & live gradient preview
-                if (currentTwinColor.enabled) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    TwinColorEditorCard(
-                        twinConfig = currentTwinColor,
-                        activeSlot = activeTwinSlot,
-                        onSlotSelected = { activeTwinSlot = it },
-                        onSwapColors = {
-                            onTwinColorChanged(
-                                currentTwinColor.copy(
-                                    firstColor = currentTwinColor.secondColor,
-                                    secondColor = currentTwinColor.firstColor
-                                )
-                            )
-                        }
-                    )
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    when (section) {
+                        null -> {
+                            AppearanceSectionLabel(text = "CUSTOMIZE")
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                val accents = ThemeAccent.entries.filter { it != ThemeAccent.NONE }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    accents.chunked(2).forEach { rowAccents ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            rowAccents.forEach { accent ->
-                                val twinBadge = if (currentTwinColor.enabled) {
-                                    when {
-                                        currentTwinColor.firstColor == accent && currentTwinColor.secondColor == accent -> "1•2"
-                                        currentTwinColor.firstColor == accent -> "1"
-                                        currentTwinColor.secondColor == accent -> "2"
-                                        else -> null
-                                    }
-                                } else null
-                                val isCardSelected = if (currentTwinColor.enabled) {
-                                    twinBadge != null
-                                } else {
-                                    currentAccent == accent
-                                }
-
-                                AccentColorCard(
-                                    accent = accent,
-                                    isSelected = isCardSelected,
-                                    badgeText = twinBadge,
-                                    onClick = {
-                                        if (currentTwinColor.enabled) {
-                                            if (activeTwinSlot == 0) {
-                                                onTwinColorChanged(
-                                                    currentTwinColor.copy(firstColor = accent)
-                                                )
-                                            } else {
-                                                onTwinColorChanged(
-                                                    currentTwinColor.copy(secondColor = accent)
-                                                )
-                                            }
-                                        } else {
-                                            // Always keep the tapped color selected (never clear on double tap)
-                                            onAccentSelected(accent)
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AppearanceCategoryCard(
+                                    title = "Theme Mode",
+                                    subtitle = themeModeLabel(currentThemeMode),
+                                    onClick = { activeSection = AppearanceSection.THEME_MODE },
+                                    testTag = "appearance_section_theme",
+                                    preview = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(GlassStyle.accentBrush()),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = themeModeIcon(currentThemeMode),
+                                                contentDescription = "Theme Mode",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp)
+                                            )
                                         }
+                                    }
+                                )
+
+                                AppearanceCategoryCard(
+                                    title = "Accent Color",
+                                    subtitle = when {
+                                        currentTwinColor.enabled ->
+                                            "Twin: ${currentTwinColor.firstColor.displayName} + ${currentTwinColor.secondColor.displayName}"
+                                        currentAccent == ThemeAccent.NONE -> "None (neutral)"
+                                        else -> currentAccent.displayName
                                     },
-                                    testTag = "accent_${accent.name.lowercase()}",
-                                    modifier = Modifier.weight(1f)
+                                    onClick = { activeSection = AppearanceSection.ACCENT_COLOR },
+                                    testTag = "appearance_section_accent",
+                                    preview = {
+                                        when {
+                                            currentTwinColor.enabled -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(currentTwinColor.gradientBrush())
+                                                        .border(
+                                                            1.dp,
+                                                            Color.White.copy(alpha = 0.45f),
+                                                            RoundedCornerShape(14.dp)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    TwinOverlapEmblem(size = 22.dp)
+                                                }
+                                            }
+                                            currentAccent == ThemeAccent.NONE -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Block,
+                                                        contentDescription = "No accent color",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                            }
+                                            else -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(currentAccent.primaryColor.copy(alpha = 0.16f))
+                                                        .border(
+                                                            1.dp,
+                                                            currentAccent.primaryColor.copy(alpha = 0.45f),
+                                                            RoundedCornerShape(14.dp)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(24.dp)
+                                                            .clip(CircleShape)
+                                                            .background(currentAccent.primaryColor)
+                                                            .border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+
+                                AppearanceCategoryCard(
+                                    title = "Effects",
+                                    subtitle = currentEffectMode.displayName,
+                                    onClick = { activeSection = AppearanceSection.EFFECTS },
+                                    testTag = "appearance_section_effects",
+                                    preview = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(GlassStyle.accentBrush()),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = effectModeIcon(currentEffectMode),
+                                                contentDescription = currentEffectMode.displayName,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                )
+
+                                AppearanceCategoryCard(
+                                    title = "Logo & Opening",
+                                    subtitle = if (currentBrandStyle == BrandStyle.ENHANCED) {
+                                        "Crisp & Animated"
+                                    } else {
+                                        "Classic Original"
+                                    },
+                                    onClick = { activeSection = AppearanceSection.LOGO_OPENING },
+                                    testTag = "appearance_section_logo",
+                                    preview = {
+                                        if (currentBrandStyle == BrandStyle.ENHANCED) {
+                                            EnhancedLoopifyLogo(size = 44.dp)
+                                        } else {
+                                            ClassicLoopifyLogo(size = 44.dp)
+                                        }
+                                    }
                                 )
                             }
-                            if (rowAccents.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                        }
+
+                        AppearanceSection.THEME_MODE -> {
+                            AppearanceSectionLabel(text = "THEME MODE")
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ThemeModeCard(
+                                    title = "System Default",
+                                    subtitle = "Follows phone settings",
+                                    icon = Icons.Default.SettingsBrightness,
+                                    isSelected = currentThemeMode == ThemeMode.SYSTEM,
+                                    onClick = { onThemeModeSelected(ThemeMode.SYSTEM) },
+                                    testTag = "theme_mode_system"
+                                )
+                                ThemeModeCard(
+                                    title = "Light",
+                                    subtitle = "Bright, clean frosted glass style",
+                                    icon = Icons.Default.LightMode,
+                                    isSelected = currentThemeMode == ThemeMode.LIGHT,
+                                    onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
+                                    testTag = "theme_mode_light"
+                                )
+                                ThemeModeCard(
+                                    title = "Dark",
+                                    subtitle = "Deep night glass contrast",
+                                    icon = Icons.Default.DarkMode,
+                                    isSelected = currentThemeMode == ThemeMode.DARK,
+                                    onClick = { onThemeModeSelected(ThemeMode.DARK) },
+                                    testTag = "theme_mode_dark"
+                                )
+                            }
+                        }
+
+                        AppearanceSection.ACCENT_COLOR -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AppearanceSectionLabel(text = "ACCENT COLOR")
+                                Text(
+                                    text = when {
+                                        currentTwinColor.enabled -> "Twin active"
+                                        currentAccent == ThemeAccent.NONE -> "No color"
+                                        else -> "Pick your color"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            ThemeModeCard(
+                                title = "None",
+                                subtitle = "No accent color — clean neutral look",
+                                icon = Icons.Default.Block,
+                                isSelected = !currentTwinColor.enabled && currentAccent == ThemeAccent.NONE,
+                                onClick = { onAccentSelected(ThemeAccent.NONE) },
+                                testTag = "accent_none"
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            TwinColorToggleCard(
+                                twinConfig = currentTwinColor,
+                                onClick = {
+                                    if (currentTwinColor.enabled) {
+                                        onTwinColorChanged(currentTwinColor.copy(enabled = false))
+                                        onAccentSelected(ThemeAccent.NONE)
+                                    } else {
+                                        val initialFirst = if (currentAccent != ThemeAccent.NONE) {
+                                            currentAccent
+                                        } else {
+                                            currentTwinColor.firstColor
+                                        }
+                                        val initialSecond = if (currentTwinColor.secondColor != initialFirst) {
+                                            currentTwinColor.secondColor
+                                        } else {
+                                            ThemeAccent.ELECTRIC_BLUE
+                                        }
+                                        onTwinColorChanged(
+                                            currentTwinColor.copy(
+                                                enabled = true,
+                                                firstColor = initialFirst,
+                                                secondColor = initialSecond
+                                            )
+                                        )
+                                    }
+                                },
+                                testTag = "accent_twin"
+                            )
+
+                            if (currentTwinColor.enabled) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                TwinColorEditorCard(
+                                    twinConfig = currentTwinColor,
+                                    activeSlot = activeTwinSlot,
+                                    onSlotSelected = { activeTwinSlot = it },
+                                    onSwapColors = {
+                                        onTwinColorChanged(
+                                            currentTwinColor.copy(
+                                                firstColor = currentTwinColor.secondColor,
+                                                secondColor = currentTwinColor.firstColor
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            val accents = ThemeAccent.entries.filter { it != ThemeAccent.NONE }
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                accents.chunked(2).forEach { rowAccents ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowAccents.forEach { accent ->
+                                            val twinBadge = if (currentTwinColor.enabled) {
+                                                when {
+                                                    currentTwinColor.firstColor == accent && currentTwinColor.secondColor == accent -> "1•2"
+                                                    currentTwinColor.firstColor == accent -> "1"
+                                                    currentTwinColor.secondColor == accent -> "2"
+                                                    else -> null
+                                                }
+                                            } else null
+                                            val isCardSelected = if (currentTwinColor.enabled) {
+                                                twinBadge != null
+                                            } else {
+                                                currentAccent == accent
+                                            }
+
+                                            AccentColorCard(
+                                                accent = accent,
+                                                isSelected = isCardSelected,
+                                                badgeText = twinBadge,
+                                                onClick = {
+                                                    if (currentTwinColor.enabled) {
+                                                        if (activeTwinSlot == 0) {
+                                                            onTwinColorChanged(
+                                                                currentTwinColor.copy(firstColor = accent)
+                                                            )
+                                                        } else {
+                                                            onTwinColorChanged(
+                                                                currentTwinColor.copy(secondColor = accent)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        onAccentSelected(accent)
+                                                    }
+                                                },
+                                                testTag = "accent_${accent.name.lowercase()}",
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (rowAccents.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        AppearanceSection.EFFECTS -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AppearanceSectionLabel(text = "EFFECTS")
+                                Text(
+                                    text = "Tap to switch",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                TouchEffectMode.entries.forEach { mode ->
+                                    ThemeModeCard(
+                                        title = mode.displayName,
+                                        subtitle = mode.subtitle,
+                                        icon = effectModeIcon(mode),
+                                        isSelected = currentEffectMode == mode,
+                                        onClick = { onEffectModeSelected(mode) },
+                                        testTag = "effect_mode_${mode.name.lowercase()}"
+                                    )
+                                }
+                            }
+                        }
+
+                        AppearanceSection.LOGO_OPENING -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AppearanceSectionLabel(text = "LOGO & OPENING")
+                                TextButton(
+                                    onClick = onReplaySplash,
+                                    modifier = Modifier
+                                        .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
+                                        .testTag("replay_splash_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Replay opening",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Replay",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BrandStyleCard(
+                                    title = "Crisp & Animated",
+                                    subtitle = "Enhanced details, glow & opening animation",
+                                    isSelected = currentBrandStyle == BrandStyle.ENHANCED,
+                                    preview = { EnhancedLoopifyLogo(size = 44.dp) },
+                                    onClick = { onBrandStyleSelected(BrandStyle.ENHANCED) },
+                                    testTag = "brand_style_enhanced"
+                                )
+                                BrandStyleCard(
+                                    title = "Classic Original",
+                                    subtitle = "Saved previous logo & simple opening",
+                                    isSelected = currentBrandStyle == BrandStyle.CLASSIC,
+                                    preview = { ClassicLoopifyLogo(size = 44.dp) },
+                                    onClick = { onBrandStyleSelected(BrandStyle.CLASSIC) },
+                                    testTag = "brand_style_classic"
+                                )
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(36.dp))
                 }
-
-                Spacer(modifier = Modifier.height(28.dp))
-
-                // Section 3: Interaction Effects (designed to easily host more presets later)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppearanceSectionLabel(text = "EFFECTS")
-                    Text(
-                        text = "Tap to switch",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TouchEffectMode.entries.forEach { mode ->
-                        val icon = when (mode) {
-                            TouchEffectMode.JIGGLE -> Icons.Default.Vibration
-                            TouchEffectMode.PULSE -> Icons.Default.RadioButtonChecked
-                            TouchEffectMode.GLOW -> Icons.Default.Flare
-                            TouchEffectMode.SNAP -> Icons.Default.Bolt
-                            TouchEffectMode.STATIC -> Icons.Default.RadioButtonUnchecked
-                        }
-                        ThemeModeCard(
-                            title = mode.displayName,
-                            subtitle = mode.subtitle,
-                            icon = icon,
-                            isSelected = currentEffectMode == mode,
-                            onClick = { onEffectModeSelected(mode) },
-                            testTag = "effect_mode_${mode.name.lowercase()}"
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(28.dp))
-
-                // Section 4: Logo & Opening Style (side-by-side live previews + instant replay)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppearanceSectionLabel(text = "LOGO & OPENING")
-                    TextButton(
-                        onClick = onReplaySplash,
-                        modifier = Modifier
-                            .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
-                            .testTag("replay_splash_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Replay opening",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Replay",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BrandStyleCard(
-                        title = "Crisp & Animated",
-                        subtitle = "Enhanced details, glow & opening animation",
-                        isSelected = currentBrandStyle == BrandStyle.ENHANCED,
-                        preview = { EnhancedLoopifyLogo(size = 44.dp) },
-                        onClick = { onBrandStyleSelected(BrandStyle.ENHANCED) },
-                        testTag = "brand_style_enhanced"
-                    )
-                    BrandStyleCard(
-                        title = "Classic Original",
-                        subtitle = "Saved previous logo & simple opening",
-                        isSelected = currentBrandStyle == BrandStyle.CLASSIC,
-                        preview = { ClassicLoopifyLogo(size = 44.dp) },
-                        onClick = { onBrandStyleSelected(BrandStyle.CLASSIC) },
-                        testTag = "brand_style_classic"
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(36.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun AppearanceCategoryCard(
+    title: String,
+    subtitle: String,
+    preview: @Composable () -> Unit,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 22.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(22.dp),
+        color = GlassStyle.cardBackground(),
+        border = GlassStyle.luminousBorder(width = 1.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            preview()
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open $title",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TwinOverlapEmblem(size: androidx.compose.ui.unit.Dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val r = this.size.minDimension * 0.34f
+        val cy = this.size.height / 2f
+        val leftCenter = androidx.compose.ui.geometry.Offset(this.size.width * 0.36f, cy)
+        val rightCenter = androidx.compose.ui.geometry.Offset(this.size.width * 0.64f, cy)
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+
+        drawCircle(
+            color = Color.White.copy(alpha = 0.85f),
+            radius = r,
+            center = leftCenter
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.48f),
+            radius = r,
+            center = rightCenter
+        )
+        drawCircle(
+            color = Color.White,
+            radius = r,
+            center = leftCenter,
+            style = stroke
+        )
+        drawCircle(
+            color = Color.White,
+            radius = r,
+            center = rightCenter,
+            style = stroke
+        )
     }
 }
 
@@ -618,36 +893,7 @@ private fun TwinColorToggleCard(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(22.dp)) {
-                    val r = size.minDimension * 0.34f
-                    val cy = size.height / 2f
-                    val leftCenter = androidx.compose.ui.geometry.Offset(size.width * 0.36f, cy)
-                    val rightCenter = androidx.compose.ui.geometry.Offset(size.width * 0.64f, cy)
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
-
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.85f),
-                        radius = r,
-                        center = leftCenter
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.48f),
-                        radius = r,
-                        center = rightCenter
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = r,
-                        center = leftCenter,
-                        style = stroke
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = r,
-                        center = rightCenter,
-                        style = stroke
-                    )
-                }
+                TwinOverlapEmblem(size = 22.dp)
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {

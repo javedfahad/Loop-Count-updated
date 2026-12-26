@@ -36,7 +36,7 @@ enum class TouchEffectMode(
         get() = this != STATIC
 }
 
-val LocalTouchEffect = staticCompositionLocalOf { TouchEffectMode.JIGGLE }
+val LocalTouchEffect = staticCompositionLocalOf { TouchEffectMode.STATIC }
 
 /**
  * Lightweight mirror of the active [TouchEffectMode] for non-Composable helpers
@@ -44,7 +44,7 @@ val LocalTouchEffect = staticCompositionLocalOf { TouchEffectMode.JIGGLE }
  */
 object TouchEffectState {
     @Volatile
-    var currentMode: TouchEffectMode = TouchEffectMode.JIGGLE
+    var currentMode: TouchEffectMode = TouchEffectMode.STATIC
 
     val isJiggleEnabled: Boolean
         get() = currentMode == TouchEffectMode.JIGGLE
@@ -56,12 +56,21 @@ object EffectPreferences {
 
     fun load(context: Context): TouchEffectMode {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_TOUCH_EFFECT_MODE, TouchEffectMode.JIGGLE.name)
-        return try {
-            TouchEffectMode.valueOf(raw ?: TouchEffectMode.JIGGLE.name)
-        } catch (_: IllegalArgumentException) {
-            TouchEffectMode.JIGGLE
+        val raw = prefs.getString(KEY_TOUCH_EFFECT_MODE, null)
+        if (raw != null) {
+            return try {
+                TouchEffectMode.valueOf(raw)
+            } catch (_: IllegalArgumentException) {
+                TouchEffectMode.STATIC
+            }
         }
+        val initialMode = if (isUpdatedFromOlderVersion(context)) {
+            TouchEffectMode.JIGGLE
+        } else {
+            TouchEffectMode.STATIC
+        }
+        save(context, initialMode)
+        return initialMode
     }
 
     fun save(context: Context, mode: TouchEffectMode) {
@@ -70,5 +79,23 @@ object EffectPreferences {
             .edit()
             .putString(KEY_TOUCH_EFFECT_MODE, mode.name)
             .apply()
+    }
+
+    private fun isUpdatedFromOlderVersion(context: Context): Boolean {
+        return try {
+            val pm = context.packageManager
+            val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, 0)
+            }
+            info.lastUpdateTime > info.firstInstallTime
+        } catch (_: Exception) {
+            false
+        }
     }
 }

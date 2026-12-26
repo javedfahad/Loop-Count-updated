@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -56,6 +61,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -88,6 +94,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -120,9 +127,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
 import com.example.playback.AudioPlayerManager
+import com.example.playback.FolderLoopMode
 import com.example.playback.PlaybackState
 import com.example.ui.components.FancySelectionBottomBar
 import com.example.ui.components.FolderItemCard
@@ -135,6 +144,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
+import com.example.ui.dialogs.VoiceFolderLoopChoiceDialog
+import com.example.ui.dialogs.VoiceListenDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.LocalTouchEffect
@@ -144,8 +155,17 @@ import com.example.ui.theme.bouncyGlassTouch
 import com.example.ui.theme.rubberCardJiggle
 import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
+import com.example.util.VoiceCommand
+import com.example.util.VoiceCommandParser
+import com.example.util.VoicePlaybackAction
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
+
+private data class VoiceFolderLoopRequest(
+    val folder: UserFolder,
+    val loopCount: Int,
+    val folderKey: String
+)
 
 enum class SortMode {
     TITLE, ARTIST, DURATION, DATE_ADDED
@@ -202,10 +222,196 @@ fun HomeScreen(
     // Dialog states
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showVoiceDialog by remember { mutableStateOf(false) }
+    var pendingFolderLoop by remember { mutableStateOf<VoiceFolderLoopRequest?>(null) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showVoiceDialog = true
+        } else {
+            Toast.makeText(
+                context,
+                "Allow microphone access to use voice commands",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun triggerVoiceInput() {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            showVoiceDialog = true
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun handleVoiceTranscript(rawTranscript: String) {
+        val showToast: (String) -> Unit = { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+        when (val cmd = VoiceCommandParser.parse(rawTranscript)) {
+            is VoiceCommand.Playback -> {
+                when (cmd.action) {
+                    VoicePlaybackAction.PLAY -> {
+                        if (playbackState.currentTrack != null) {
+                            playerManager.play()
+                            showToast("Playing")
+                        } else if (tracks.isNotEmpty()) {
+                            playerManager.playTrack(tracks.first(), tracks)
+                            showToast("Playing ${tracks.first().displayTitle}")
+                        } else {
+                            showToast("No songs found")
+                        }
+                    }
+                    VoicePlaybackAction.PAUSE -> {
+                        playerManager.pause()
+                        showToast("Paused")
+                    }
+                    VoicePlaybackAction.STOP -> {
+                        playerManager.stop()
+                        showToast("Stopped")
+                    }
+                    VoicePlaybackAction.NEXT -> {
+                        playerManager.next()
+                        showToast("Next song")
+                    }
+                    VoicePlaybackAction.PREVIOUS -> {
+                        playerManager.previous()
+                        showToast("Previous song")
+                    }
+                    VoicePlaybackAction.STOP_AFTER_FINISH -> {
+                        if (playbackState.currentTrack != null) {
+                            playerManager.setStopAfterCurrentTrack(true)
+                            showToast("Will stop after this song")
+                        } else {
+                            showToast("No song is playing right now")
+                        }
+                    }
+                }
+            }
+            is VoiceCommand.RepeatCurrent -> {
+                val active = playbackState.currentTrack
+                if (active != null) {
+                    playerManager.setRepeatCount(cmd.count, cmd.stopAfterFinish)
+                    val suffix = if (cmd.stopAfterFinish) " and stop" else ""
+                    showToast("Repeating ${cmd.count}x$suffix")
+                } else {
+                    showToast("Play a song first to repeat it")
+                }
+            }
+            is VoiceCommand.PlayTrack -> {
+                val match = VoiceCommandParser.findBestTrack(cmd.query, tracks)
+                if (match != null) {
+                    playerManager.playTrack(match, tracks)
+                    if (cmd.repeatCount != null) {
+                        playerManager.setRepeatCount(cmd.repeatCount, cmd.stopAfterFinish)
+                        val suffix = if (cmd.stopAfterFinish) " & stop" else ""
+                        showToast("Playing ${match.displayTitle} (${cmd.repeatCount}x$suffix)")
+                    } else if (cmd.stopAfterFinish) {
+                        playerManager.setStopAfterCurrentTrack(true)
+                        showToast("Playing ${match.displayTitle} (stop after)")
+                    } else {
+                        showToast("Playing ${match.displayTitle}")
+                    }
+                } else {
+                    searchQuery = cmd.query
+                    isSearchActive = true
+                    coroutineScope.launch { pagerState.scrollToPage(0) }
+                    showToast("Searching for \"${cmd.query}\"")
+                }
+            }
+            is VoiceCommand.FolderCommand -> {
+                if (cmd.folderQuery.isBlank()) {
+                    coroutineScope.launch { pagerState.scrollToPage(1) }
+                    showToast("Say the folder name to open or loop it")
+                    return
+                }
+                val deviceFolderWrappers = deviceFolders.map { (name, list) ->
+                    UserFolder(
+                        id = -1L,
+                        name = name,
+                        createdAt = 0L,
+                        tracks = list
+                    )
+                }
+                val matchedUserFolder = VoiceCommandParser.findBestFolder(cmd.folderQuery, userFolders)
+                val matchedFolder = matchedUserFolder
+                    ?: VoiceCommandParser.findBestFolder(cmd.folderQuery, deviceFolderWrappers)
+                if (matchedFolder == null) {
+                    searchQuery = cmd.folderQuery
+                    isSearchActive = true
+                    coroutineScope.launch { pagerState.scrollToPage(1) }
+                    showToast("No folder matched \"${cmd.folderQuery}\"")
+                    return
+                }
+                val folderKey = if (matchedFolder.id > 0L) {
+                    "user_${matchedFolder.id}"
+                } else {
+                    "device_${matchedFolder.name}"
+                }
+                val loopCount = cmd.loopCount
+                if (loopCount == null) {
+                    onOpenFolderDetail(matchedFolder)
+                    showToast("Opened folder ${matchedFolder.name}")
+                } else if (matchedFolder.tracks.isEmpty()) {
+                    onOpenFolderDetail(matchedFolder)
+                    showToast("Folder ${matchedFolder.name} has no songs")
+                } else if (cmd.explicitMode != null) {
+                    playerManager.startUniversalFolderLoop(
+                        tracks = matchedFolder.tracks,
+                        mode = cmd.explicitMode,
+                        loopCount = loopCount,
+                        shuffle = false,
+                        folderKey = folderKey
+                    )
+                    val modeText = if (cmd.explicitMode == FolderLoopMode.ONE_BY_ONE) {
+                        "each song ${loopCount}x"
+                    } else {
+                        "all songs ${loopCount} rounds"
+                    }
+                    showToast("Looping ${matchedFolder.name}: $modeText")
+                } else {
+                    pendingFolderLoop = VoiceFolderLoopRequest(
+                        folder = matchedFolder,
+                        loopCount = loopCount,
+                        folderKey = folderKey
+                    )
+                }
+            }
+            is VoiceCommand.Search -> {
+                val query = cmd.query.trim()
+                if (query.isEmpty()) {
+                    showToast("Did not catch that")
+                    return
+                }
+                searchQuery = query
+                isSearchActive = true
+                val matchesSong = tracks.any {
+                    it.displayTitle.contains(query, ignoreCase = true) ||
+                        it.displayArtist.contains(query, ignoreCase = true) ||
+                        it.album.contains(query, ignoreCase = true)
+                }
+                val matchesFolder = userFolders.any { it.name.contains(query, ignoreCase = true) } ||
+                    deviceFolders.keys.any { it.contains(query, ignoreCase = true) }
+                if (!matchesSong && matchesFolder) {
+                    coroutineScope.launch { pagerState.scrollToPage(1) }
+                }
+                showToast("Searching \"$query\"")
+            }
+        }
+    }
 
     LaunchedEffect(selectedTab) {
         if (pagerState.currentPage != selectedTab && (selectedTab == 0 || selectedTab == 1)) {
@@ -679,6 +885,45 @@ fun HomeScreen(
         )
     }
 
+    if (showVoiceDialog) {
+        VoiceListenDialog(
+            onResult = { transcript ->
+                showVoiceDialog = false
+                handleVoiceTranscript(transcript)
+            },
+            onDismiss = { showVoiceDialog = false }
+        )
+    }
+
+    pendingFolderLoop?.let { request ->
+        VoiceFolderLoopChoiceDialog(
+            folderName = request.folder.name,
+            trackCount = request.folder.tracks.size,
+            loopCount = request.loopCount,
+            onSelectMode = { mode ->
+                playerManager.startUniversalFolderLoop(
+                    tracks = request.folder.tracks,
+                    mode = mode,
+                    loopCount = request.loopCount,
+                    shuffle = false,
+                    folderKey = request.folderKey
+                )
+                val label = if (mode == FolderLoopMode.ONE_BY_ONE) {
+                    "each song ${request.loopCount}x"
+                } else {
+                    "all songs ${request.loopCount} rounds"
+                }
+                Toast.makeText(
+                    context,
+                    "Looping ${request.folder.name}: $label",
+                    Toast.LENGTH_SHORT
+                ).show()
+                pendingFolderLoop = null
+            },
+            onDismiss = { pendingFolderLoop = null }
+        )
+    }
+
     Scaffold(
         topBar = {
             Column {
@@ -846,6 +1091,7 @@ fun HomeScreen(
                         onRefresh = onRefreshTracks,
                         selectedTabIndex = selectedTabIndex,
                         onCreateFolderClick = { showCreateFolderDialog = true },
+                        onVoiceClick = { triggerVoiceInput() },
                         onEnterMultiSelect = {
                             isMultiSelectMode = true
                             selectedTracks.clear()
@@ -1493,6 +1739,7 @@ fun BottomOneHandedDock(
     onRefresh: () -> Unit,
     selectedTabIndex: Int,
     onCreateFolderClick: () -> Unit,
+    onVoiceClick: () -> Unit = {},
     onEnterMultiSelect: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1546,10 +1793,37 @@ fun BottomOneHandedDock(
                         },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onVoiceClick,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("voice_command_button_active")
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Mic,
+                                            contentDescription = "Voice command (Beta)",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        Text(
+                                            text = "BETA",
+                                            fontSize = 7.sp,
+                                            lineHeight = 8.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.4.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
                                         onClick = { onSearchQueryChange("") },
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Clear,
@@ -1565,7 +1839,7 @@ fun BottomOneHandedDock(
                                         onSearchActiveChange(false)
                                         onSearchQueryChange("")
                                     },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
@@ -1621,14 +1895,14 @@ fun BottomOneHandedDock(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 18.dp)
                             .testTag("search_toggle_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 12.dp),
+                                .padding(start = 12.dp, end = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -1643,8 +1917,37 @@ fun BottomOneHandedDock(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (searchQuery.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            IconButton(
+                                onClick = onVoiceClick,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 22.dp)
+                                    .testTag("voice_command_button")
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Mic,
+                                        contentDescription = "Voice command (Beta)",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        text = "BETA",
+                                        fontSize = 7.sp,
+                                        lineHeight = 8.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.4.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
 

@@ -1,6 +1,14 @@
 package com.example.ui.dialogs
 
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -28,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
@@ -36,6 +45,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +60,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +81,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.sync.ConnectedListener
 import com.example.sync.DualListenManager
 import com.example.sync.DualListenRole
@@ -100,8 +116,119 @@ fun DualListenBottomSheet(
     val state by dualListenManager.uiState.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     var pendingAction by remember { mutableStateOf<PendingPermissionAction?>(null) }
+    var pendingWirelessAction by remember { mutableStateOf<PendingPermissionAction?>(null) }
     var showQrScanner by remember { mutableStateOf(false) }
+
+    var isWifiOn by remember { mutableStateOf(DualListenManager.isWifiEnabled(context)) }
+    var isBluetoothOn by remember { mutableStateOf(DualListenManager.isBluetoothEnabled(context)) }
+
+    fun refreshWirelessState() {
+        isWifiOn = DualListenManager.isWifiEnabled(context)
+        isBluetoothOn = DualListenManager.isBluetoothEnabled(context)
+    }
+
+    DisposableEffect(context, lifecycleOwner) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                refreshWirelessState()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, filter)
+            }
+        } catch (_: Exception) {
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshWirelessState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val enableBluetoothLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshWirelessState()
+    }
+
+    fun openWifiToggle() {
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Intent(Settings.Panel.ACTION_WIFI))
+            }
+            add(Intent(Settings.ACTION_WIFI_SETTINGS))
+        }
+        for (intent in candidates) {
+            try {
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun openBluetoothToggle() {
+        try {
+            enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        } catch (_: Exception) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun executeAction(action: PendingPermissionAction) {
+        when (action) {
+            PendingPermissionAction.HOST -> dualListenManager.startHosting()
+            PendingPermissionAction.JOIN -> dualListenManager.startScanning()
+            PendingPermissionAction.SCAN_QR -> showQrScanner = true
+        }
+    }
+
+    fun continueWithWirelessCheck(action: PendingPermissionAction) {
+        refreshWirelessState()
+        val hasBtHardware = DualListenManager.hasBluetoothHardware(context)
+        if (!hasBtHardware) {
+            // Let DualListenManager show the friendly no-hardware message
+            executeAction(action)
+            return
+        }
+        if (isWifiOn && isBluetoothOn) {
+            pendingWirelessAction = null
+            executeAction(action)
+        } else {
+            dualListenManager.clearError()
+            pendingWirelessAction = action
+        }
+    }
+
+    // Automatically proceed as soon as both Wi-Fi and Bluetooth are turned on
+    LaunchedEffect(pendingWirelessAction, isWifiOn, isBluetoothOn) {
+        val action = pendingWirelessAction
+        if (action != null && isWifiOn && isBluetoothOn) {
+            pendingWirelessAction = null
+            executeAction(action)
+        }
+    }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -110,11 +237,7 @@ fun DualListenBottomSheet(
         val action = pendingAction
         pendingAction = null
         if (allGranted && action != null) {
-            when (action) {
-                PendingPermissionAction.HOST -> dualListenManager.startHosting()
-                PendingPermissionAction.JOIN -> dualListenManager.startScanning()
-                PendingPermissionAction.SCAN_QR -> showQrScanner = true
-            }
+            continueWithWirelessCheck(action)
         } else if (!allGranted) {
             dualListenManager.reportPermissionDenied()
         }
@@ -122,11 +245,7 @@ fun DualListenBottomSheet(
 
     fun runWithNearbyPermissions(action: PendingPermissionAction) {
         if (DualListenManager.hasRequiredPermissions(context)) {
-            when (action) {
-                PendingPermissionAction.HOST -> dualListenManager.startHosting()
-                PendingPermissionAction.JOIN -> dualListenManager.startScanning()
-                PendingPermissionAction.SCAN_QR -> showQrScanner = true
-            }
+            continueWithWirelessCheck(action)
         } else {
             pendingAction = action
             permissionsLauncher.launch(DualListenManager.requiredPermissions())
@@ -251,30 +370,40 @@ fun DualListenBottomSheet(
                 }
             }
 
-            when (state.role) {
-                DualListenRole.NONE -> {
-                    IdleChoiceContent(
-                        onHost = { runWithNearbyPermissions(PendingPermissionAction.HOST) },
-                        onJoin = { runWithNearbyPermissions(PendingPermissionAction.JOIN) },
-                        onScanQr = { runWithNearbyPermissions(PendingPermissionAction.SCAN_QR) }
-                    )
-                }
-                DualListenRole.HOST -> {
-                    HostContent(
-                        state = state,
-                        onAccept = { dualListenManager.acceptPendingRequest(it) },
-                        onDecline = { dualListenManager.declinePendingRequest(it) },
-                        onKick = { dualListenManager.kickListener(it) },
-                        onStop = { dualListenManager.stop() }
-                    )
-                }
-                DualListenRole.LISTENER -> {
-                    ListenerContent(
-                        state = state,
-                        onSelectHost = { dualListenManager.connectToHost(it) },
-                        onScanQr = { runWithNearbyPermissions(PendingPermissionAction.SCAN_QR) },
-                        onLeave = { dualListenManager.stop() }
-                    )
+            if (pendingWirelessAction != null) {
+                WirelessSetupCard(
+                    isWifiOn = isWifiOn,
+                    isBluetoothOn = isBluetoothOn,
+                    onTurnOnWifi = { openWifiToggle() },
+                    onTurnOnBluetooth = { openBluetoothToggle() },
+                    onCancel = { pendingWirelessAction = null }
+                )
+            } else {
+                when (state.role) {
+                    DualListenRole.NONE -> {
+                        IdleChoiceContent(
+                            onHost = { runWithNearbyPermissions(PendingPermissionAction.HOST) },
+                            onJoin = { runWithNearbyPermissions(PendingPermissionAction.JOIN) },
+                            onScanQr = { runWithNearbyPermissions(PendingPermissionAction.SCAN_QR) }
+                        )
+                    }
+                    DualListenRole.HOST -> {
+                        HostContent(
+                            state = state,
+                            onAccept = { dualListenManager.acceptPendingRequest(it) },
+                            onDecline = { dualListenManager.declinePendingRequest(it) },
+                            onKick = { dualListenManager.kickListener(it) },
+                            onStop = { dualListenManager.stop() }
+                        )
+                    }
+                    DualListenRole.LISTENER -> {
+                        ListenerContent(
+                            state = state,
+                            onSelectHost = { dualListenManager.connectToHost(it) },
+                            onScanQr = { runWithNearbyPermissions(PendingPermissionAction.SCAN_QR) },
+                            onLeave = { dualListenManager.stop() }
+                        )
+                    }
                 }
             }
         }
@@ -983,3 +1112,151 @@ private fun NowPlayingMiniCard(
         }
     }
 }
+
+@Composable
+private fun WirelessSetupCard(
+    isWifiOn: Boolean,
+    isBluetoothOn: Boolean,
+    onTurnOnWifi: () -> Unit,
+    onTurnOnBluetooth: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Turn on wireless services",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Dual Listen connects phones directly — no internet or hotspot needed.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        WirelessToggleRow(
+            icon = Icons.Default.Wifi,
+            title = "Turn on Wi-Fi",
+            subtitle = "For connecting to other devices",
+            isOn = isWifiOn,
+            onTurnOn = onTurnOnWifi,
+            buttonTestTag = "dual_listen_wifi_turn_on_btn"
+        )
+
+        WirelessToggleRow(
+            icon = Icons.Default.Bluetooth,
+            title = "Bluetooth",
+            subtitle = "For discovering nearby devices",
+            isOn = isBluetoothOn,
+            onTurnOn = onTurnOnBluetooth,
+            buttonTestTag = "dual_listen_bt_turn_on_btn"
+        )
+
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("dual_listen_wireless_cancel_btn")
+        ) {
+            Text(
+                text = "Cancel",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun WirelessToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    isOn: Boolean,
+    onTurnOn: () -> Unit,
+    buttonTestTag: String
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = GlassStyle.cardBackground(isSelected = isOn),
+        border = GlassStyle.luminousBorder(width = 1.dp, isHighlighted = isOn),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (isOn) Color(0xFF22C55E).copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (isOn) Color(0xFF22C55E) else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (isOn) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF22C55E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "On",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onTurnOn,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .bouncyGlassTouch(scaleDown = 0.92f, cornerRadius = 12.dp)
+                        .testTag(buttonTestTag)
+                ) {
+                    Text(
+                        text = "Turn on",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
