@@ -2152,10 +2152,10 @@
                         Submit bug telemetry, request audio algorithms, or connect directly with the engineering team. Messages pass anti-spam verification before transmission.
                     </p>
 
-                    <form id="supportForm" onsubmit="handleFormSubmit(event)">
+                    <form id="supportForm" onsubmit="handleFormSubmit(event)" novalidate>
                         <!-- Anti-bot honeypot field (hidden from humans) -->
                         <div style="display: none !important;" aria-hidden="true">
-                            <input type="text" id="formHoneypot" name="eert_trap_code" tabindex="-1" autocomplete="off">
+                            <input type="text" id="formHoneypot" name="_honey" tabindex="-1" autocomplete="off">
                         </div>
 
                         <div class="contact-grid-row">
@@ -2170,21 +2170,18 @@
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                                     <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                                 </svg>
-                                Transmit To Eert Labs
+                                Send to Tuny Music
                             </button>
                             <span id="rateLimitBadge" style="font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted);">
                                 QUOTA: 2 TRANSMISSIONS REMAINING TODAY
                             </span>
                         </div>
-                        <p style="margin-top: 12px; font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted);">
-                            Delivered directly to <a href="mailto:tunymusics@gmail.com" style="color: var(--neon-cyan); text-decoration: none; border-bottom: 1px dashed rgba(0, 242, 254, 0.5);">tunymusics@gmail.com</a> (free, no email app required).
-                        </p>
 
                         <div id="formError" style="display: none; margin-top: 14px; color: #FF4D6D; background: rgba(255, 77, 109, 0.12); border: 1px solid #FF4D6D; padding: 12px 16px; border-radius: 10px; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.5;">
                         </div>
 
                         <div id="formSuccess" style="display: none; margin-top: 14px; color: var(--neon-emerald); background: rgba(0, 245, 160, 0.12); border: 1px solid var(--neon-emerald); padding: 14px 18px; border-radius: 10px; font-family: var(--font-mono); font-size: 0.88rem; line-height: 1.5;">
-                            ✓ MESSAGE SENT TO TUNYMUSICS@GMAIL.COM.<br>
+                            ✓ MESSAGE SENT TO TUNY MUSIC.<br>
                             <span style="font-size: 0.78rem; color: var(--text-secondary);">Thank you for reaching out! We received your report and will reply to your email soon.</span>
                         </div>
                     </form>
@@ -2232,6 +2229,10 @@
                         <div>CORE: <span style="color: var(--neon-emerald);">ONLINE</span></div>
                         <div>HOST: <span style="color: #FFFFFF;">CLIENT ZERO</span></div>
                         <div>BUILD: <span style="color: var(--neon-cyan);">v1.8-STABLE</span></div>
+                        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+                            <div style="margin-bottom: 4px; color: #FFFFFF; font-weight: 700;">CONTACT</div>
+                            <a href="mailto:tunymusics@gmail.com" style="color: var(--neon-cyan); text-decoration: none; word-break: break-all;">tunymusics@gmail.com</a>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2305,9 +2306,12 @@
 
         // =========================================================
         // CONTACT FORM DISPATCH ENGINE (ANTI-SPAM & RATE LIMITING)
-        // Sends directly to tunymusics@gmail.com via free FormSubmit.co AJAX
+        // Sends directly to Tuny Music inbox without displaying email in form UI
+        // Optional: paste your free Web3Forms access key below for instant <1s delivery
+        // (get a free key at https://web3forms.com with tunymusics@gmail.com)
         // =========================================================
         var DESTINATION_EMAIL = "tunymusics@gmail.com";
+        var WEB3FORMS_ACCESS_KEY = "";
         var FORMSUBMIT_ENDPOINT = "https://formsubmit.co/ajax/" + DESTINATION_EMAIL;
         var DAILY_LIMIT = 2; // Maximum 2 emails per IP/device per day
 
@@ -2413,22 +2417,22 @@
                 return false;
             }
 
-            // 4. Disable button while transmitting directly via FormSubmit.co (free)
+            // 4. Disable button while sending to Tuny Music
             var originalBtnHtml = btn ? btn.innerHTML : '';
             if (btn) {
-                btn.innerText = 'Sending to tunymusics@gmail.com...';
+                btn.innerText = 'Sending to Tuny Music...';
                 btn.disabled = true;
             }
 
-            // Build mailto fallback link in case the user is offline or requests are blocked
+            // Build mailto fallback link (hidden email label — just opens user's email app)
             var emailSubject = encodeURIComponent("[Tuny Music Feedback] " + subject);
             var emailBody = encodeURIComponent(
-                "Hello Tuny Music / Eert Labs Team,\n\n" +
+                "Hello Tuny Music Team,\n\n" +
                 message + "\n\n" +
                 "----------------------------------------\n" +
                 "Sender Name: " + name + "\n" +
                 "Sender Reply Email: " + email + "\n" +
-                "Sent via: Tuny Music / Eert Labs Website\n" +
+                "Sent via: Tuny Music Website\n" +
                 "Timestamp: " + new Date().toISOString()
             );
             var mailtoUri = "mailto:" + DESTINATION_EMAIL + "?subject=" + emailSubject + "&body=" + emailBody;
@@ -2442,7 +2446,7 @@
                     errorEl.textContent = msg + " ";
                     var link = document.createElement('a');
                     link.href = mailtoUri;
-                    link.textContent = "Open Email App Instead →";
+                    link.textContent = "Send via Email App →";
                     link.style.color = "#00F2FE";
                     link.style.textDecoration = "underline";
                     link.style.marginLeft = "4px";
@@ -2451,51 +2455,93 @@
                 }
             }
 
-            // 5. Submit JSON payload directly to FormSubmit.co free AJAX endpoint
-            fetch(FORMSUBMIT_ENDPOINT, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
-                },
-                body: JSON.stringify({
-                    name: name,
-                    email: email,
-                    _replyto: email,
-                    _subject: "[Tuny Music] " + subject,
-                    topic: subject,
-                    message: message,
-                    _template: "table",
-                    _captcha: "false",
-                    _honey: ""
-                })
-            })
-            .then(function(response) {
-                return response.json().then(function(data) {
-                    return { ok: response.ok, data: data };
-                });
-            })
-            .then(function(result) {
-                var succeeded = result.ok && result.data && (result.data.success === true || result.data.success === "true");
-                if (succeeded) {
-                    // Only count successful deliveries against daily rate limit
-                    localStorage.setItem(rate.key, (rate.count + 1).toString());
-                    updateRateLimitUI();
-                    if (successEl) successEl.style.display = 'block';
-                    if (btn) {
-                        btn.innerHTML = originalBtnHtml;
-                        var updatedRate = getDailySubmissionRecord();
-                        btn.disabled = updatedRate.remaining <= 0;
-                    }
-                    e.target.reset();
-                } else {
-                    var serverMsg = (result.data && result.data.message) ? String(result.data.message) : "Could not send message right now.";
-                    showFallbackError("SEND NOTICE: " + serverMsg);
+            function handleSuccess() {
+                localStorage.setItem(rate.key, (rate.count + 1).toString());
+                updateRateLimitUI();
+                if (successEl) successEl.style.display = 'block';
+                if (btn) {
+                    btn.innerHTML = originalBtnHtml;
+                    var updatedRate = getDailySubmissionRecord();
+                    btn.disabled = updatedRate.remaining <= 0;
                 }
-            })
-            .catch(function() {
-                showFallbackError("CONNECTION ISSUE: Unable to reach the email service right now.");
-            });
+                e.target.reset();
+            }
+
+            // Timeout controller so slow servers never hang the button
+            var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
+            var timeoutId = controller ? setTimeout(function() { controller.abort(); }, 18000) : null;
+
+            function clearReqTimeout() {
+                if (timeoutId) {
+                    clearTimeout(timeoutId);
+                    timeoutId = null;
+                }
+            }
+
+            // 5. Submit using Web3Forms if configured (fastest, most reliable free tier),
+            // otherwise fall back to FormSubmit.co using standard FormData.
+            var requestPromise;
+            if (WEB3FORMS_ACCESS_KEY && WEB3FORMS_ACCESS_KEY.trim().length > 0) {
+                requestPromise = fetch("https://api.web3forms.com/submit", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json"
+                    },
+                    signal: controller ? controller.signal : undefined,
+                    body: JSON.stringify({
+                        access_key: WEB3FORMS_ACCESS_KEY.trim(),
+                        name: name,
+                        email: email,
+                        subject: "[Tuny Music] " + subject,
+                        message: message,
+                        from_name: "Tuny Music Website"
+                    })
+                });
+            } else {
+                var fd = new FormData();
+                fd.append("name", name);
+                fd.append("email", email);
+                fd.append("topic", subject);
+                fd.append("message", message);
+                fd.append("_subject", "[Tuny Music] " + subject);
+                fd.append("_captcha", "false");
+                fd.append("_url", "https://eertlab.in/");
+
+                requestPromise = fetch(FORMSUBMIT_ENDPOINT, {
+                    method: "POST",
+                    headers: {
+                        "Accept": "application/json"
+                    },
+                    referrerPolicy: "origin",
+                    signal: controller ? controller.signal : undefined,
+                    body: fd
+                });
+            }
+
+            requestPromise
+                .then(function(response) {
+                    clearReqTimeout();
+                    return response.text().then(function(rawText) {
+                        var data = null;
+                        try { data = JSON.parse(rawText); } catch (_) { data = null; }
+                        return { ok: response.ok, status: response.status, data: data };
+                    });
+                })
+                .then(function(result) {
+                    var succeeded = result.ok && result.data && (result.data.success === true || result.data.success === "true");
+                    if (succeeded) {
+                        handleSuccess();
+                    } else if (result.data && result.data.message && String(result.data.message).toLowerCase().indexOf("activat") !== -1) {
+                        showFallbackError("Form activation is still pending.");
+                    } else {
+                        showFallbackError("Email delivery server is busy right now.");
+                    }
+                })
+                .catch(function() {
+                    clearReqTimeout();
+                    showFallbackError("Unable to send right now — please try again.");
+                });
         }
 
         // =========================================================
