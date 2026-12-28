@@ -1,0 +1,110 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep espresso-obsidian vinyl platter -->
+    <path android:pathData="M54,22A32,32 0 1,0 54,86A32,32 0 1,0 54,22Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="46"
+                android:centerY="44"
+                android:gradientRadius="38">
+                <item android:offset="0" android:color="#FF281F19" />
+                <item android:offset="0.65" android:color="#FF120E0B" />
+                <item android:offset="1" android:color="#FF080605" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Diagonal champagne-gold record light reflection wedges -->
+    <path android:pathData="M54,54 L32,31 A31.5,31.5 0 0,1 54,22.5 Z" android:fillColor="#26FEF08A" />
+    <path android:pathData="M54,54 L76,77 A31.5,31.5 0 0,1 54,85.5 Z" android:fillColor="#22F59E0B" />
+
+    <!-- Concentric pressed vinyl grooves -->
+    <path android:pathData="M54,24.8A29.2,29.2 0 1,0 54,83.2A29.2,29.2 0 1,0 54,24.8Z" android:strokeColor="#26FEF08A" android:strokeWidth="0.55" />
+    <path android:pathData="M54,27.2A26.8,26.8 0 1,0 54,80.8A26.8,26.8 0 1,0 54,27.2Z" android:strokeColor="#16FFFFFF" android:strokeWidth="0.5" />
+    <path android:pathData="M54,29.6A24.4,24.4 0 1,0 54,78.4A24.4,24.4 0 1,0 54,29.6Z" android:strokeColor="#24FEF08A" android:strokeWidth="0.5" />
+    <path android:pathData="M54,32.0A22.0,22.0 0 1,0 54,76.0A22.0,22.0 0 1,0 54,32.0Z" android:strokeColor="#14FFFFFF" android:strokeWidth="0.5" />
+    <path android:pathData="M54,34.4A19.6,19.6 0 1,0 54,73.6A19.6,19.6 0 1,0 54,34.4Z" android:strokeColor="#22FEF08A" android:strokeWidth="0.5" />
+
+    <!-- Dark recess ring around gold center label -->
+    <path android:fillColor="#AA000000" android:pathData="M54,37.8A16.2,16.2 0 1,0 54,70.2A16.2,16.2 0 1,0 54,37.8Z" />
+
+    <!-- Warm brushed-gold center record label -->
+    <path android:pathData="M54,39.2A14.8,14.8 0 1,0 54,68.8A14.8,14.8 0 1,0 54,39.2Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="40"
+                android:startY="40"
+                android:endX="68"
+                android:endY="68">
+                <item android:offset="0" android:color="#FFFEF08A" />
+                <item android:offset="0.52" android:color="#FFF59E0B" />
+                <item android:offset="1" android:color="#FFB45309" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Engraved inner ring on gold label -->
+    <path
+        android:pathData="M54,41.6A12.4,12.4 0 1,0 54,66.4A12.4,12.4 0 1,0 54,41.6Z"
+        android:strokeColor="#60451A03"
+        android:strokeWidth="0.6" />
+
+    <!-- Obsidian rounded Play triangle centered on the gold label -->
+    <path
+        android:fillColor="#FF140D08"
+        android:pathData="M49.5,48.1 Q49.5,46.6 50.8,47.4 L60.9,53.2 Q62.2,54.0 60.9,54.8 L50.8,60.6 Q49.5,61.4 49.5,59.9 Z" />
+
+    <!-- Brushed-gold turntable tonearm resting over upper-right rim -->
+    <path
+        android:pathData="M76.5,33.5 L71.2,55.5 L69.2,59.2"
+        android:strokeColor="#88000000"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M76,33 L70.7,55 L68.7,58.7"
+        android:strokeWidth="2.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="76"
+                android:startY="33"
+                android:endX="69"
+                android:endY="59">
+                <item android:offset="0" android:color="#FFFEF08A" />
+                <item android:offset="0.55" android:color="#FFF59E0B" />
+                <item android:offset="1" android:color="#FFB45309" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFB45309" android:pathData="M76,29.5A3.5,3.5 0 1,0 76,36.5A3.5,3.5 0 1,0 76,29.5Z" />
+    <path android:fillColor="#FFFEF08A" android:pathData="M76,31.2A1.8,1.8 0 1,0 76,34.8A1.8,1.8 0 1,0 76,31.2Z" />
+
+    <!-- Brushed-gold outer rim trace -->
+    <path
+        android:pathData="M54,22.4A31.6,31.6 0 1,0 54,85.6A31.6,31.6 0 1,0 54,22.4Z"
+        android:strokeWidth="1.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="24"
+                android:endX="84"
+                android:endY="84">
+                <item android:offset="0" android:color="#FFFEF08A" />
+                <item android:offset="0.5" android:color="#FFF59E0B" />
+                <item android:offset="1" android:color="#FFB45309" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+</vector>

@@ -86,7 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.components.LoopifyLogo
+import com.example.ui.components.OrbitalLogoFrame
 import com.example.ui.theme.bouncyGlassTouch
 import com.example.util.QRCodeHelper
 
@@ -284,19 +284,28 @@ private fun SupportIntroContent(
     onBack: () -> Unit,
     onAccept: () -> Unit
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        // App Logo
-        LoopifyLogo(size = 80.dp)
+        // App Logo with circling purple & blue halo
+        OrbitalLogoFrame(
+            logoSize = 80.dp,
+            ringPadding = 30.dp
+        )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Text(
             text = "Keep Tuny Music Alive",
@@ -416,6 +425,7 @@ private fun SupportIntroContent(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+    }
     }
 }
 

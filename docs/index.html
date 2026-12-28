@@ -1660,7 +1660,7 @@
                 <div class="telemetry-item">
                     <span class="status-dot-green"></span>
                     <span>STATUS:</span>
-                    <span class="telemetry-val" style="color: #00F0FF;">UPDATE AVAILABLE NOW • <span class="apk-update-date">25/12/26</span></span>
+                    <span class="telemetry-val" style="color: #00F0FF;">UPDATE AVAILABLE NOW • <span class="apk-update-date">28/12/26</span></span>
                 </div>
                 <div class="telemetry-item">
                     <span>AUDIO JITTER:</span>
@@ -1672,7 +1672,7 @@
                 </div>
                 <div class="telemetry-item">
                     <span>BUILD:</span>
-                    <span class="telemetry-val">v1.7 RELEASE</span>
+                    <span class="telemetry-val">v1.8 RELEASE</span>
                 </div>
             </div>
         </div>
@@ -1783,7 +1783,7 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
                     </svg>
-                    Update Available Now (v1.7)
+                    Update Available Now (v1.8)
                 </a>
 
                 <button class="cyber-btn-secondary" onclick="document.getElementById('simulator').scrollIntoView({behavior: 'smooth'})">
@@ -1823,10 +1823,10 @@
                 <div class="release-left">
                     <div class="release-chip">
                         <span class="status-dot-green"></span>
-                        <span>UPDATE AVAILABLE NOW — <span class="apk-update-date">25/12/26</span></span>
+                        <span>UPDATE AVAILABLE NOW — <span class="apk-update-date">28/12/26</span></span>
                     </div>
-                    <div class="release-title"><span class="apk-update-date">25/12/26</span> — Update Available Now • Tuny Music Release v1.7</div>
-                    <div class="release-subtitle">Universal Android APK • Fresh Release Build (<span class="apk-update-date">25/12/26</span>): 5 unique touch &amp; motion effects (<strong>Jiggle, Pulse, Glow, Snap Pop &amp; Static</strong>) with custom icons, <strong>Twin</strong> dual-color gradient themes + 8 new neon colors (20 total), Now Playing song cover art support, staggered swipe &amp; card effects, Dual Listen 5s streaming with instant controls, and built-in <strong>Check for Update</strong> (keeps all custom folders &amp; settings safe) • 100% Offline, Zero Ads • EERT LABS</div>
+                    <div class="release-title"><span class="apk-update-date">28/12/26</span> — Update Available Now • Tuny Music Release v1.8</div>
+                    <div class="release-subtitle">Universal Android APK • Fresh Release Build (<span class="apk-update-date">28/12/26</span>): New persistent <strong>Frost</strong> &amp; <strong>Crack</strong> glass touch effects, upgraded <strong>Voice Commands (Beta)</strong> with fuzzy search, audiobook resume &amp; hands-free app control, 2 new logos &amp; opening animations (<strong>Aurora Equalizer</strong> &amp; <strong>Golden Vinyl</strong>) with matching home-screen app icons, purple &amp; blue orbiting halo logos on About &amp; Support, full foldable/tablet/split-screen responsiveness, and built-in <strong>Check for Update</strong> • 100% Offline, Zero Ads • EERT LABS</div>
                 </div>
                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
                     <a href="tunymusic.apk" download="tunymusic.apk" class="release-download-link">
@@ -1836,7 +1836,7 @@
                         Direct APK (tunymusic.apk)
                     </a>
                     <span style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--neon-cyan); letter-spacing: 0.03em;">
-                        ⚡ Update Available Now (<span class="apk-update-date">25/12/26</span> • v1.7 • 17.7 MB) • Tested &amp; Ready
+                        ⚡ Update Available Now (<span class="apk-update-date">28/12/26</span> • v1.8 • 17.8 MB) • Tested &amp; Ready
                     </span>
                 </div>
             </div>
@@ -2159,11 +2159,11 @@
                         </div>
 
                         <div class="contact-grid-row">
-                            <input type="text" id="contactName" class="terminal-field" placeholder="Identifier / Your Name" required maxlength="60">
-                            <input type="email" id="contactEmail" class="terminal-field" placeholder="Contact Address / Email (e.g. you@gmail.com)" required maxlength="100">
+                            <input type="text" id="contactName" name="name" class="terminal-field" placeholder="Identifier / Your Name" required maxlength="60">
+                            <input type="email" id="contactEmail" name="email" class="terminal-field" placeholder="Contact Address / Email (e.g. you@gmail.com)" required maxlength="100">
                         </div>
-                        <input type="text" id="contactSubject" class="terminal-field" placeholder="Topic / System Query (e.g. Feature Request, Bug Report)" required maxlength="120">
-                        <textarea id="contactMessage" class="terminal-field" rows="4" placeholder="Enter transmission message (minimum 10 characters)..." required minlength="10" maxlength="2000"></textarea>
+                        <input type="text" id="contactSubject" name="subject" class="terminal-field" placeholder="Topic / System Query (e.g. Feature Request, Bug Report)" required maxlength="120">
+                        <textarea id="contactMessage" name="message" class="terminal-field" rows="4" placeholder="Enter transmission message (minimum 10 characters)..." required minlength="10" maxlength="2000"></textarea>
                         
                         <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
                             <button type="submit" id="submitDispatchBtn" class="terminal-submit-btn">
@@ -2176,13 +2176,16 @@
                                 QUOTA: 2 TRANSMISSIONS REMAINING TODAY
                             </span>
                         </div>
+                        <p style="margin-top: 12px; font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted);">
+                            Delivered directly to <a href="mailto:tunymusics@gmail.com" style="color: var(--neon-cyan); text-decoration: none; border-bottom: 1px dashed rgba(0, 242, 254, 0.5);">tunymusics@gmail.com</a> (free, no email app required).
+                        </p>
 
-                        <div id="formError" style="display: none; margin-top: 14px; color: #FF4D6D; background: rgba(255, 77, 109, 0.12); border: 1px solid #FF4D6D; padding: 10px 16px; border-radius: 10px; font-family: var(--font-mono); font-size: 0.85rem;">
+                        <div id="formError" style="display: none; margin-top: 14px; color: #FF4D6D; background: rgba(255, 77, 109, 0.12); border: 1px solid #FF4D6D; padding: 12px 16px; border-radius: 10px; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.5;">
                         </div>
 
                         <div id="formSuccess" style="display: none; margin-top: 14px; color: var(--neon-emerald); background: rgba(0, 245, 160, 0.12); border: 1px solid var(--neon-emerald); padding: 14px 18px; border-radius: 10px; font-family: var(--font-mono); font-size: 0.88rem; line-height: 1.5;">
-                            ✓ TRANSMISSION DISPATCHED TO EERT LABS INBOX.<br>
-                            <span style="font-size: 0.78rem; color: var(--text-secondary);">Your dispatch has been queued securely. Thank you for connecting with Eert Labs.</span>
+                            ✓ MESSAGE SENT TO TUNYMUSICS@GMAIL.COM.<br>
+                            <span style="font-size: 0.78rem; color: var(--text-secondary);">Thank you for reaching out! We received your report and will reply to your email soon.</span>
                         </div>
                     </form>
                 </div>
@@ -2216,7 +2219,7 @@
                 <div class="footer-col">
                     <h5>Engineering</h5>
                     <ul class="footer-links">
-                        <li><a href="tunymusic.apk" download="tunymusic.apk">Download tunymusic.apk (v1.7 • Update Available <span class="apk-update-date">25/12/26</span>)</a></li>
+                        <li><a href="tunymusic.apk" download="tunymusic.apk">Download tunymusic.apk (v1.8 • Update Available <span class="apk-update-date">28/12/26</span>)</a></li>
                         <li><a href="#privacy">Privacy Protocol</a></li>
                         <li><a href="#contact">Contact Lab</a></li>
                         <li><a href="privacy-policy.html">Full Legal Disclosure</a></li>
@@ -2228,7 +2231,7 @@
                     <div style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted); display: flex; flex-direction: column; gap: 8px;">
                         <div>CORE: <span style="color: var(--neon-emerald);">ONLINE</span></div>
                         <div>HOST: <span style="color: #FFFFFF;">CLIENT ZERO</span></div>
-                        <div>BUILD: <span style="color: var(--neon-cyan);">v1.7-STABLE</span></div>
+                        <div>BUILD: <span style="color: var(--neon-cyan);">v1.8-STABLE</span></div>
                     </div>
                 </div>
             </div>
@@ -2302,9 +2305,10 @@
 
         // =========================================================
         // CONTACT FORM DISPATCH ENGINE (ANTI-SPAM & RATE LIMITING)
-        // Sends to faahdmallick@gmail.com with Strict Validation
+        // Sends directly to tunymusics@gmail.com via free FormSubmit.co AJAX
         // =========================================================
-        var DESTINATION_EMAIL = "faahdmallick@gmail.com";
+        var DESTINATION_EMAIL = "tunymusics@gmail.com";
+        var FORMSUBMIT_ENDPOINT = "https://formsubmit.co/ajax/" + DESTINATION_EMAIL;
         var DAILY_LIMIT = 2; // Maximum 2 emails per IP/device per day
 
         // Blocked temporary / trash disposable email domains
@@ -2409,37 +2413,89 @@
                 return false;
             }
 
-            // 4. Update Rate Limit Counter
-            localStorage.setItem(rate.key, (rate.count + 1).toString());
-            updateRateLimitUI();
-
+            // 4. Disable button while transmitting directly via FormSubmit.co (free)
+            var originalBtnHtml = btn ? btn.innerHTML : '';
             if (btn) {
-                btn.innerHTML = 'Transmitting to Eert Labs...';
+                btn.innerText = 'Sending to tunymusics@gmail.com...';
                 btn.disabled = true;
             }
 
-            // 5. Construct mailto dispatch payload
-            var emailSubject = encodeURIComponent("[Eert Labs Dispatch] " + subject);
+            // Build mailto fallback link in case the user is offline or requests are blocked
+            var emailSubject = encodeURIComponent("[Tuny Music Feedback] " + subject);
             var emailBody = encodeURIComponent(
-                "Hello Eert Labs Team,\n\n" +
+                "Hello Tuny Music / Eert Labs Team,\n\n" +
                 message + "\n\n" +
                 "----------------------------------------\n" +
-                "Sender Identifier: " + name + "\n" +
+                "Sender Name: " + name + "\n" +
                 "Sender Reply Email: " + email + "\n" +
-                "Dispatched via: Tuny Music / Eert Labs Portal\n" +
+                "Sent via: Tuny Music / Eert Labs Website\n" +
                 "Timestamp: " + new Date().toISOString()
             );
-
             var mailtoUri = "mailto:" + DESTINATION_EMAIL + "?subject=" + emailSubject + "&body=" + emailBody;
 
-            // Trigger email dispatch
-            setTimeout(function() {
-                if (successEl) successEl.style.display = 'block';
-                if (btn) btn.style.display = 'none';
-                e.target.reset();
-                // Open user's email client directly targeted to faahdmallick@gmail.com
-                window.location.href = mailtoUri;
-            }, 600);
+            function showFallbackError(msg) {
+                if (btn) {
+                    btn.innerHTML = originalBtnHtml;
+                    btn.disabled = false;
+                }
+                if (errorEl) {
+                    errorEl.textContent = msg + " ";
+                    var link = document.createElement('a');
+                    link.href = mailtoUri;
+                    link.textContent = "Open Email App Instead →";
+                    link.style.color = "#00F2FE";
+                    link.style.textDecoration = "underline";
+                    link.style.marginLeft = "4px";
+                    errorEl.appendChild(link);
+                    errorEl.style.display = 'block';
+                }
+            }
+
+            // 5. Submit JSON payload directly to FormSubmit.co free AJAX endpoint
+            fetch(FORMSUBMIT_ENDPOINT, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                body: JSON.stringify({
+                    name: name,
+                    email: email,
+                    _replyto: email,
+                    _subject: "[Tuny Music] " + subject,
+                    topic: subject,
+                    message: message,
+                    _template: "table",
+                    _captcha: "false",
+                    _honey: ""
+                })
+            })
+            .then(function(response) {
+                return response.json().then(function(data) {
+                    return { ok: response.ok, data: data };
+                });
+            })
+            .then(function(result) {
+                var succeeded = result.ok && result.data && (result.data.success === true || result.data.success === "true");
+                if (succeeded) {
+                    // Only count successful deliveries against daily rate limit
+                    localStorage.setItem(rate.key, (rate.count + 1).toString());
+                    updateRateLimitUI();
+                    if (successEl) successEl.style.display = 'block';
+                    if (btn) {
+                        btn.innerHTML = originalBtnHtml;
+                        var updatedRate = getDailySubmissionRecord();
+                        btn.disabled = updatedRate.remaining <= 0;
+                    }
+                    e.target.reset();
+                } else {
+                    var serverMsg = (result.data && result.data.message) ? String(result.data.message) : "Could not send message right now.";
+                    showFallbackError("SEND NOTICE: " + serverMsg);
+                }
+            })
+            .catch(function() {
+                showFallbackError("CONNECTION ISSUE: Unable to reach the email service right now.");
+            });
         }
 
         // =========================================================
@@ -2765,7 +2821,7 @@
                 toast.innerHTML = 
                     '<div style="font-size: 1.6rem; line-height: 1;">⚡</div>' +
                     '<div>' +
-                        '<div style="font-weight: 800; font-size: 0.95rem; color: #FFFFFF; letter-spacing: 0.02em;">DOWNLOADING TUNYMUSIC.APK (v1.7 • 17.7 MB)...</div>' +
+                        '<div style="font-weight: 800; font-size: 0.95rem; color: #FFFFFF; letter-spacing: 0.02em;">DOWNLOADING TUNYMUSIC.APK (v1.8 • 17.8 MB)...</div>' +
                         '<div style="font-size: 0.82rem; color: var(--neon-cyan); margin-top: 3px; font-family: var(--font-mono);">' +
                             'Update Available Now • Clean, 100% Offline &amp; Ad-Free' +
                         '</div>' +

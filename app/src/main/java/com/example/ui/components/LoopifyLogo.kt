@@ -37,18 +37,25 @@ fun LoopifyLogo(
     colorPurple: Color = Color(0xFF7C3AED),
     colorCyan: Color = Color(0xFF00F0E0)
 ) {
-    if (LocalBrandStyle.current == BrandStyle.CLASSIC) {
-        ClassicLoopifyLogo(
+    when (LocalBrandStyle.current) {
+        BrandStyle.CLASSIC -> ClassicLoopifyLogo(
             modifier = modifier,
             size = size
         )
-    } else {
-        EnhancedLoopifyLogo(
+        BrandStyle.ENHANCED -> EnhancedLoopifyLogo(
             modifier = modifier,
             size = size,
             colorPink = colorPink,
             colorPurple = colorPurple,
             colorCyan = colorCyan
+        )
+        BrandStyle.AURORA_PULSE -> AuroraPulseLogo(
+            modifier = modifier,
+            size = size
+        )
+        BrandStyle.GOLDEN_VINYL -> GoldenVinylLogo(
+            modifier = modifier,
+            size = size
         )
     }
 }

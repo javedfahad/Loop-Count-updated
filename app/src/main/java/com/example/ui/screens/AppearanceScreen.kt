@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,8 +31,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Flare
@@ -69,9 +72,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.TextButton
+import com.example.ui.components.AuroraPulseLogo
 import com.example.ui.components.BrandStyle
 import com.example.ui.components.ClassicLoopifyLogo
 import com.example.ui.components.EnhancedLoopifyLogo
+import com.example.ui.components.GoldenVinylLogo
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.ThemeAccent
@@ -92,6 +97,8 @@ private fun effectModeIcon(mode: TouchEffectMode): ImageVector = when (mode) {
     TouchEffectMode.PULSE -> Icons.Default.RadioButtonChecked
     TouchEffectMode.GLOW -> Icons.Default.Flare
     TouchEffectMode.SNAP -> Icons.Default.Bolt
+    TouchEffectMode.FROST -> Icons.Default.AcUnit
+    TouchEffectMode.CRACK -> Icons.Default.BrokenImage
     TouchEffectMode.STATIC -> Icons.Default.RadioButtonUnchecked
 }
 
@@ -183,11 +190,17 @@ fun AppearanceScreen(
                 },
                 label = "appearance_section_transition"
             ) { section ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp)
                         .padding(horizontal = 20.dp)
-                        .verticalScroll(rememberScrollState())
                 ) {
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -315,18 +328,15 @@ fun AppearanceScreen(
 
                                 AppearanceCategoryCard(
                                     title = "Logo & Opening",
-                                    subtitle = if (currentBrandStyle == BrandStyle.ENHANCED) {
-                                        "Crisp & Animated"
-                                    } else {
-                                        "Classic Original"
-                                    },
+                                    subtitle = currentBrandStyle.displayName,
                                     onClick = { activeSection = AppearanceSection.LOGO_OPENING },
                                     testTag = "appearance_section_logo",
                                     preview = {
-                                        if (currentBrandStyle == BrandStyle.ENHANCED) {
-                                            EnhancedLoopifyLogo(size = 44.dp)
-                                        } else {
-                                            ClassicLoopifyLogo(size = 44.dp)
+                                        when (currentBrandStyle) {
+                                            BrandStyle.ENHANCED -> EnhancedLoopifyLogo(size = 44.dp)
+                                            BrandStyle.CLASSIC -> ClassicLoopifyLogo(size = 44.dp)
+                                            BrandStyle.AURORA_PULSE -> AuroraPulseLogo(size = 44.dp)
+                                            BrandStyle.GOLDEN_VINYL -> GoldenVinylLogo(size = 44.dp)
                                         }
                                     }
                                 )
@@ -556,27 +566,36 @@ fun AppearanceScreen(
                             Spacer(modifier = Modifier.height(6.dp))
 
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BrandStyleCard(
-                                    title = "Crisp & Animated",
-                                    subtitle = "Enhanced details, glow & opening animation",
-                                    isSelected = currentBrandStyle == BrandStyle.ENHANCED,
-                                    preview = { EnhancedLoopifyLogo(size = 44.dp) },
-                                    onClick = { onBrandStyleSelected(BrandStyle.ENHANCED) },
-                                    testTag = "brand_style_enhanced"
-                                )
-                                BrandStyleCard(
-                                    title = "Classic Original",
-                                    subtitle = "Saved previous logo & simple opening",
-                                    isSelected = currentBrandStyle == BrandStyle.CLASSIC,
-                                    preview = { ClassicLoopifyLogo(size = 44.dp) },
-                                    onClick = { onBrandStyleSelected(BrandStyle.CLASSIC) },
-                                    testTag = "brand_style_classic"
-                                )
+                                BrandStyle.entries.forEach { style ->
+                                    BrandStyleCard(
+                                        title = style.displayName,
+                                        subtitle = style.subtitle,
+                                        isSelected = currentBrandStyle == style,
+                                        preview = {
+                                            when (style) {
+                                                BrandStyle.ENHANCED -> EnhancedLoopifyLogo(size = 44.dp)
+                                                BrandStyle.CLASSIC -> ClassicLoopifyLogo(size = 44.dp)
+                                                BrandStyle.AURORA_PULSE -> AuroraPulseLogo(size = 44.dp)
+                                                BrandStyle.GOLDEN_VINYL -> GoldenVinylLogo(size = 44.dp)
+                                            }
+                                        },
+                                        onClick = { onBrandStyleSelected(style) },
+                                        testTag = "brand_style_${style.name.lowercase()}"
+                                    )
+                                }
                             }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Your home-screen app icon automatically updates to match the selected Logo & Opening style. Some launchers may take a few seconds to refresh.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(36.dp))
+                }
                 }
             }
         }

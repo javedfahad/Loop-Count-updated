@@ -329,8 +329,8 @@ class NewFeaturesExtremeTest {
         )
         assertEquals("Loop All • Round 2/4 • Shuffle", loopAllState.folderLoopShortLabel)
 
-        assertEquals(8, BuildConfig.VERSION_CODE)
-        assertEquals("1.7", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("1.8", BuildConfig.VERSION_NAME)
         assertTrue(BuildConfig.BUILD_DATE.isNotBlank())
     }
 }

@@ -24,9 +24,26 @@ import androidx.compose.ui.unit.dp
  * Lets the user switch anytime between the enhanced crisp logo/opening
  * and the saved original classic logo/opening.
  */
-enum class BrandStyle {
-    ENHANCED,
-    CLASSIC
+enum class BrandStyle(
+    val displayName: String,
+    val subtitle: String
+) {
+    ENHANCED(
+        displayName = "Crisp & Animated",
+        subtitle = "Enhanced details, glow & opening animation"
+    ),
+    CLASSIC(
+        displayName = "Classic Original",
+        subtitle = "Saved previous logo & simple opening"
+    ),
+    AURORA_PULSE(
+        displayName = "Aurora Equalizer",
+        subtitle = "Purple & blue circle emblem with equalizer accents"
+    ),
+    GOLDEN_VINYL(
+        displayName = "Golden Vinyl",
+        subtitle = "Spinning hi-fi record with brushed gold tonearm"
+    )
 }
 
 val LocalBrandStyle = staticCompositionLocalOf { BrandStyle.ENHANCED }

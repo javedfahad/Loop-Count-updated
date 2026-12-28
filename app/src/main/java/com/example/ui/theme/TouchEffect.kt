@@ -1,6 +1,9 @@
 package com.example.ui.theme
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -27,6 +30,14 @@ enum class TouchEffectMode(
         displayName = "Snap Pop",
         subtitle = "Fast, crisp button pop & sharp card lift"
     ),
+    FROST(
+        displayName = "Frost",
+        subtitle = "Freezes pressed button in hard ice until next tap"
+    ),
+    CRACK(
+        displayName = "Crack",
+        subtitle = "Hard-press glass cracks that stay until next tap"
+    ),
     STATIC(
         displayName = "Static",
         subtitle = "Clean, instant taps & swipes with no wobble"
@@ -34,9 +45,46 @@ enum class TouchEffectMode(
 
     val isAnimated: Boolean
         get() = this != STATIC
+
+    val isPersistentOverlay: Boolean
+        get() = this == FROST || this == CRACK
 }
 
 val LocalTouchEffect = staticCompositionLocalOf { TouchEffectMode.STATIC }
+
+/**
+ * Tracks the single currently frozen (Frost) or shattered (Crack) control across the app.
+ * The effect stays locked on that button/card until the user taps another control
+ * or the screen/tab containing it closes.
+ */
+object ActiveTouchEffectTracker {
+    var activeId: Any? by mutableStateOf(null)
+        private set
+    private var activeTimestampMs: Long = 0L
+
+    fun activate(token: Any) {
+        activeId = token
+        activeTimestampMs = android.os.SystemClock.uptimeMillis()
+    }
+
+    fun clearIfMatch(token: Any) {
+        if (activeId === token) {
+            activeId = null
+        }
+    }
+
+    fun clearIfStale(maxAgeMs: Long = 400L) {
+        if (activeId == null) return
+        val age = android.os.SystemClock.uptimeMillis() - activeTimestampMs
+        if (age > maxAgeMs) {
+            activeId = null
+        }
+    }
+
+    fun clear() {
+        activeId = null
+    }
+}
 
 /**
  * Lightweight mirror of the active [TouchEffectMode] for non-Composable helpers

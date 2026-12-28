@@ -31,6 +31,7 @@ import com.example.ui.components.LocalBrandStyle
 import com.example.ui.components.NavigationDrawerContent
 import com.example.ui.dialogs.AppUpdateDialog
 import com.example.ui.dialogs.DualListenBottomSheet
+import com.example.ui.dialogs.DualListenLaunchAction
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.FolderDetailScreen
@@ -76,6 +77,7 @@ fun MainApp(
     var selectedFolderId by remember { mutableStateOf<Long?>(null) }
     var selectedDeviceFolderName by remember { mutableStateOf<String?>(null) }
     var showDualListenSheet by remember { mutableStateOf(false) }
+    var dualListenLaunchAction by remember { mutableStateOf<DualListenLaunchAction?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var brandStyle by remember { mutableStateOf(BrandPreferences.load(context)) }
     var touchEffectMode by remember {
@@ -126,6 +128,14 @@ fun MainApp(
                 )
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        com.example.util.AppIconSwitcher.applyBrandIcon(context, brandStyle)
+    }
+
+    LaunchedEffect(currentScreen) {
+        com.example.ui.theme.ActiveTouchEffectTracker.clear()
     }
 
     CompositionLocalProvider(
@@ -230,7 +240,22 @@ fun MainApp(
                             onAddTrackToFolder = { folderId, track -> viewModel.addTrackToFolder(folderId, track) },
                             onAddMultipleTracksToFolder = { folderId, tracks -> viewModel.addTracksToFolder(folderId, tracks) },
                             onCreateFolderWithTrack = { name, track -> viewModel.createUserFolderWithTrack(name, track) },
-                            onCreateFolderWithMultipleTracks = { name, tracks -> viewModel.createFolderWithMultipleTracks(name, tracks) }
+                            onCreateFolderWithMultipleTracks = { name, tracks -> viewModel.createFolderWithMultipleTracks(name, tracks) },
+                            onSetEffectMode = { selected ->
+                                touchEffectMode = selected
+                                EffectPreferences.save(context, selected)
+                            },
+                            onOpenDualListen = { action ->
+                                dualListenLaunchAction = action
+                                showDualListenSheet = true
+                            },
+                            onReorderFolderTracks = { folder, reordered ->
+                                if (folder.id > 0L) {
+                                    viewModel.reorderFolderTracks(folder.id, reordered)
+                                } else {
+                                    viewModel.reorderDeviceFolderTracks(folder.name, reordered)
+                                }
+                            }
                         )
                     }
                 }
@@ -362,6 +387,7 @@ fun MainApp(
                         onBrandStyleSelected = { selected ->
                             brandStyle = selected
                             BrandPreferences.save(context, selected)
+                            com.example.util.AppIconSwitcher.applyBrandIcon(context, selected)
                         },
                         currentEffectMode = touchEffectMode,
                         onEffectModeSelected = { selected ->
@@ -411,7 +437,11 @@ fun MainApp(
         if (showDualListenSheet) {
             DualListenBottomSheet(
                 dualListenManager = viewModel.dualListenManager,
-                onDismiss = { showDualListenSheet = false }
+                initialAction = dualListenLaunchAction,
+                onDismiss = {
+                    showDualListenSheet = false
+                    dualListenLaunchAction = null
+                }
             )
         }
 

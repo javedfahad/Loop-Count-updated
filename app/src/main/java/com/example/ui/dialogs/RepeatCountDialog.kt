@@ -589,6 +589,33 @@ private fun BentoSelectionChip(
                     }
                     tiltAnim.snapTo(0f)
                 }
+                TouchEffectMode.FROST -> {
+                    val spec = spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+                    launch {
+                        scaleXAnim.snapTo(0.94f)
+                        scaleXAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    launch {
+                        scaleYAnim.snapTo(0.94f)
+                        scaleYAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    tiltAnim.snapTo(0f)
+                }
+                TouchEffectMode.CRACK -> {
+                    val spec = spring<Float>(dampingRatio = 0.44f, stiffness = 860f)
+                    launch {
+                        scaleXAnim.snapTo(0.84f)
+                        scaleXAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    launch {
+                        scaleYAnim.snapTo(0.84f)
+                        scaleYAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    launch {
+                        tiltAnim.snapTo(2.4f * tiltDir)
+                        tiltAnim.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = 780f))
+                    }
+                }
                 TouchEffectMode.GLOW, TouchEffectMode.STATIC -> Unit
             }
         }

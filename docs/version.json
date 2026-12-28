@@ -1,10 +1,10 @@
 {
-  "versionCode": 8,
-  "versionName": "1.7",
-  "releaseDate": "25/12/26",
+  "versionCode": 9,
+  "versionName": "1.8",
+  "releaseDate": "28/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18597991,
-  "sizeLabel": "17.7 MB",
-  "sha256": "7afefd812f0265e1c88419f2aa1639a5a4778a256c8e8344d4aeaf12581c48e4",
-  "changelog": "• Voice Commands (Beta) mic inside the Search Bar — play songs, repeat N times & stop, and smart folder loop chooser\n• Appearance organized into 4 clean sections: Theme Mode, Accent Color, Effects, and Logo & Opening\n• Fresh installs now start with Static effect (existing updates keep their preference)\n• Dual Listen setup checklist for Wi-Fi & Bluetooth before nearby pairing\n• Improved song cover art loading & stability fixes\n• In-app Check for Update directly from eertlab.in (updates in place — keeps all custom folders & settings)"
+  "sizeBytes": 18694155,
+  "sizeLabel": "17.8 MB",
+  "sha256": "f13de8eb6641883b365c3b8e183648352f90c665592258cd29ea6d30059622e2",
+  "changelog": "• New persistent Frost (frozen ice) & Crack (tempered-glass shatter) touch effects that stay on the tapped control until the next tap or tab switch\n• Expanded Voice Commands (Beta): fuzzy/phonetic song search, segment playback (last/first N min), audiobook timestamp resume, continuous listening, and touch-action controls (change effect, Dual Listen host/join, sort, create/add folders, play track #)\n• 2 new logos & opening animations: Aurora Equalizer (circular purple & blue emblem) & Golden Vinyl — plus automatic home-screen app icon matching\n• Purple & blue orbiting circle glow around logos on About and Support screens\n• Full responsiveness polish across phones, passport/book foldables, tablets & split-screen multitasking\n• In-app Check for Update directly from eertlab.in (updates in place — keeps all custom folders & settings)"
 }

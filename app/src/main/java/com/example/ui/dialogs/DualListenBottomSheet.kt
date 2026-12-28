@@ -95,6 +95,11 @@ import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.bouncyGlassTouch
 import com.example.util.NetworkUtils
 
+enum class DualListenLaunchAction {
+    HOST,
+    JOIN
+}
+
 private enum class PendingPermissionAction {
     HOST,
     JOIN,
@@ -110,6 +115,7 @@ private enum class PendingPermissionAction {
 @Composable
 fun DualListenBottomSheet(
     dualListenManager: DualListenManager,
+    initialAction: DualListenLaunchAction? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -249,6 +255,18 @@ fun DualListenBottomSheet(
         } else {
             pendingAction = action
             permissionsLauncher.launch(DualListenManager.requiredPermissions())
+        }
+    }
+
+    var launchActionConsumed by remember(initialAction) { mutableStateOf(false) }
+    LaunchedEffect(initialAction) {
+        if (initialAction != null && !launchActionConsumed && state.status == DualListenStatus.IDLE) {
+            launchActionConsumed = true
+            val mapped = when (initialAction) {
+                DualListenLaunchAction.HOST -> PendingPermissionAction.HOST
+                DualListenLaunchAction.JOIN -> PendingPermissionAction.JOIN
+            }
+            runWithNearbyPermissions(mapped)
         }
     }
 

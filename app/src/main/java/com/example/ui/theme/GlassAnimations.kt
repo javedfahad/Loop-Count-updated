@@ -14,9 +14,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -51,6 +53,8 @@ fun CoroutineScope.runAfterJiggle(
         TouchEffectMode.SNAP -> minOf(delayMs, 95L)
         TouchEffectMode.GLOW -> minOf(delayMs, 110L)
         TouchEffectMode.PULSE -> minOf(delayMs, 155L)
+        TouchEffectMode.FROST -> minOf(delayMs, 210L)
+        TouchEffectMode.CRACK -> minOf(delayMs, 230L)
         TouchEffectMode.JIGGLE -> delayMs
     }
     if (effectiveDelay <= 0L) {
@@ -86,9 +90,31 @@ fun Modifier.bouncyGlassTouch(
     val sweepAnim = remember { Animatable(0f) }
     val ringProgress = remember { Animatable(0f) }
     var tapParity by remember { mutableIntStateOf(0) }
+    var lastTapOffset by remember { mutableStateOf(Offset.Unspecified) }
+    val instanceToken = remember { Any() }
+    val isPersistentMode = effectMode.isPersistentOverlay
+    val isPersistentActive = isPersistentMode && ActiveTouchEffectTracker.activeId === instanceToken
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val isTwin = LocalTwinColor.current.enabled
+
+    DisposableEffect(instanceToken) {
+        onDispose {
+            ActiveTouchEffectTracker.clearIfMatch(instanceToken)
+        }
+    }
+
+    LaunchedEffect(isPersistentActive, effectMode) {
+        if (isPersistentMode) {
+            if (!isPersistentActive && glowAnim.value > 0.01f) {
+                glowAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                )
+                ringProgress.snapTo(0f)
+            }
+        }
+    }
 
     // When scaleDown == 1f, callers run their own custom spring and only want the glass/glow flash.
     val doScale = scaleDown < 0.995f && effectMode != TouchEffectMode.GLOW
@@ -105,75 +131,106 @@ fun Modifier.bouncyGlassTouch(
             val glow = glowAnim.value
             if (enableGlassFlash && glow > 0.01f) {
                 val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
-                val sweepX = size.width * sweepAnim.value
-                val glowBoost = if (effectMode == TouchEffectMode.GLOW) 1.55f else 1f
-                val effectiveGlow = (glow * glowBoost).coerceAtMost(1.3f)
-
-                if (effectMode == TouchEffectMode.PULSE) {
-                    // Expanding concentric radial pulse halo ring
-                    val p = ringProgress.value
-                    val maxR = size.maxDimension * 0.65f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                primaryColor.copy(alpha = 0.26f * glow * (1f - p * 0.6f)),
-                                (if (isTwin) secondaryColor else Color.White).copy(alpha = 0.20f * glow * (1f - p)),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            radius = (maxR * p).coerceAtLeast(1f)
-                        ),
-                        radius = (maxR * p).coerceAtLeast(1f),
-                        center = Offset(size.width / 2f, size.height / 2f)
+                val resolvedCenter = if (lastTapOffset != Offset.Unspecified) {
+                    Offset(
+                        x = lastTapOffset.x.coerceIn(0f, size.width),
+                        y = lastTapOffset.y.coerceIn(0f, size.height)
                     )
+                } else {
+                    Offset(size.width / 2f, size.height / 2f)
                 }
 
-                // Liquid glass volumetric refraction sweep
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = (0.34f * effectiveGlow).coerceAtMost(0.68f)),
-                            primaryColor.copy(alpha = (0.26f * effectiveGlow).coerceAtMost(0.55f)),
-                            (if (isTwin) secondaryColor else Color.White).copy(
-                                alpha = ((if (isTwin) 0.26f else 0.16f) * effectiveGlow).coerceAtMost(0.55f)
-                            ),
-                            Color.Transparent
-                        ),
-                        start = Offset(sweepX - size.width * 0.55f, 0f),
-                        end = Offset(sweepX + size.width * 0.45f, size.height)
-                    ),
-                    cornerRadius = cr
-                )
-
-                // Soft top specular meniscus gloss highlight
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = (0.36f * effectiveGlow).coerceAtMost(0.58f)),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.50f
-                    ),
-                    size = Size(size.width, size.height * 0.50f),
-                    cornerRadius = cr
-                )
-
-                // Luminous rim flash (double-bright in Glow mode)
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            if (isTwin) primaryColor.copy(alpha = (0.78f * effectiveGlow).coerceAtMost(1f))
-                            else Color.White.copy(alpha = (0.72f * effectiveGlow).coerceAtMost(1f)),
-                            primaryColor.copy(alpha = (0.48f * effectiveGlow).coerceAtMost(0.9f)),
-                            if (isTwin) secondaryColor.copy(alpha = (0.78f * effectiveGlow).coerceAtMost(1f))
-                            else Color.White.copy(alpha = (0.50f * effectiveGlow).coerceAtMost(0.9f))
+                when (effectMode) {
+                    TouchEffectMode.FROST -> {
+                        drawFrostOverlay(
+                            center = resolvedCenter,
+                            progress = ringProgress.value,
+                            alpha = glow,
+                            tapVariant = tapParity,
+                            cornerRadiusPx = cornerRadius.toPx()
                         )
-                    ),
-                    cornerRadius = cr,
-                    style = Stroke(width = (if (effectMode == TouchEffectMode.GLOW) 2.6.dp else 1.8.dp).toPx())
-                )
+                    }
+                    TouchEffectMode.CRACK -> {
+                        drawCrackOverlay(
+                            center = resolvedCenter,
+                            progress = ringProgress.value,
+                            alpha = glow,
+                            tapVariant = tapParity,
+                            cornerRadiusPx = cornerRadius.toPx()
+                        )
+                    }
+                    else -> {
+                        val sweepX = size.width * sweepAnim.value
+                        val glowBoost = if (effectMode == TouchEffectMode.GLOW) 1.55f else 1f
+                        val effectiveGlow = (glow * glowBoost).coerceAtMost(1.3f)
+
+                        if (effectMode == TouchEffectMode.PULSE) {
+                            // Expanding concentric radial pulse halo ring
+                            val p = ringProgress.value
+                            val maxR = size.maxDimension * 0.65f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryColor.copy(alpha = 0.26f * glow * (1f - p * 0.6f)),
+                                        (if (isTwin) secondaryColor else Color.White).copy(alpha = 0.20f * glow * (1f - p)),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = (maxR * p).coerceAtLeast(1f)
+                                ),
+                                radius = (maxR * p).coerceAtLeast(1f),
+                                center = Offset(size.width / 2f, size.height / 2f)
+                            )
+                        }
+
+                        // Liquid glass volumetric refraction sweep
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = (0.34f * effectiveGlow).coerceAtMost(0.68f)),
+                                    primaryColor.copy(alpha = (0.26f * effectiveGlow).coerceAtMost(0.55f)),
+                                    (if (isTwin) secondaryColor else Color.White).copy(
+                                        alpha = ((if (isTwin) 0.26f else 0.16f) * effectiveGlow).coerceAtMost(0.55f)
+                                    ),
+                                    Color.Transparent
+                                ),
+                                start = Offset(sweepX - size.width * 0.55f, 0f),
+                                end = Offset(sweepX + size.width * 0.45f, size.height)
+                            ),
+                            cornerRadius = cr
+                        )
+
+                        // Soft top specular meniscus gloss highlight
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = (0.36f * effectiveGlow).coerceAtMost(0.58f)),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.50f
+                            ),
+                            size = Size(size.width, size.height * 0.50f),
+                            cornerRadius = cr
+                        )
+
+                        // Luminous rim flash (double-bright in Glow mode)
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    if (isTwin) primaryColor.copy(alpha = (0.78f * effectiveGlow).coerceAtMost(1f))
+                                    else Color.White.copy(alpha = (0.72f * effectiveGlow).coerceAtMost(1f)),
+                                    primaryColor.copy(alpha = (0.48f * effectiveGlow).coerceAtMost(0.9f)),
+                                    if (isTwin) secondaryColor.copy(alpha = (0.78f * effectiveGlow).coerceAtMost(1f))
+                                    else Color.White.copy(alpha = (0.50f * effectiveGlow).coerceAtMost(0.9f))
+                                )
+                            ),
+                            cornerRadius = cr,
+                            style = Stroke(width = (if (effectMode == TouchEffectMode.GLOW) 2.6.dp else 1.8.dp).toPx())
+                        )
+                    }
+                }
             }
         }
         .pointerInput(scaleDown, effectMode) {
@@ -182,6 +239,13 @@ fun Modifier.bouncyGlassTouch(
                 var downEvent = awaitPointerEvent(PointerEventPass.Initial)
                 while (downEvent.changes.none { it.pressed }) {
                     downEvent = awaitPointerEvent(PointerEventPass.Initial)
+                }
+
+                lastTapOffset = downEvent.changes.firstOrNull { it.pressed }?.position
+                    ?: Offset(size.width / 2f, size.height / 2f)
+
+                if (effectMode.isPersistentOverlay) {
+                    ActiveTouchEffectTracker.activate(instanceToken)
                 }
 
                 val aspect = if (size.height > 0) size.width.toFloat() / size.height.toFloat() else 1f
@@ -224,6 +288,25 @@ fun Modifier.bouncyGlassTouch(
                         releaseStretchY = pop
                         maxTilt = 0f
                     }
+                    TouchEffectMode.FROST -> {
+                        val dip = if (isWideRow) 0.96f else 0.92f
+                        val pop = if (isWideRow) 1.015f else 1.03f
+                        pressScaleX = dip
+                        pressScaleY = dip
+                        releaseStretchX = pop
+                        releaseStretchY = pop
+                        maxTilt = 0f
+                    }
+                    TouchEffectMode.CRACK -> {
+                        // Deep hard-press dent feel before crisp tempered-glass snap back
+                        val dip = if (isWideRow) 0.905f else 0.83f
+                        val pop = if (isWideRow) 1.022f else 1.045f
+                        pressScaleX = dip
+                        pressScaleY = dip
+                        releaseStretchX = pop
+                        releaseStretchY = pop
+                        maxTilt = if (isWideRow) 0.9f else 1.8f
+                    }
                     TouchEffectMode.GLOW, TouchEffectMode.STATIC -> {
                         pressScaleX = 1f
                         pressScaleY = 1f
@@ -235,20 +318,40 @@ fun Modifier.bouncyGlassTouch(
 
                 scope.launch {
                     sweepAnim.snapTo(0f)
-                    if (effectMode == TouchEffectMode.PULSE) {
-                        ringProgress.snapTo(0.15f)
+                    if (effectMode == TouchEffectMode.PULSE ||
+                        effectMode == TouchEffectMode.FROST ||
+                        effectMode == TouchEffectMode.CRACK
+                    ) {
+                        val startP = when (effectMode) {
+                            TouchEffectMode.CRACK -> 0.25f
+                            TouchEffectMode.FROST -> 0.16f
+                            else -> 0.15f
+                        }
+                        val growMs = when (effectMode) {
+                            TouchEffectMode.CRACK -> 180
+                            TouchEffectMode.FROST -> 280
+                            else -> 360
+                        }
+                        ringProgress.snapTo(startP)
                         launch {
                             ringProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = growMs, easing = FastOutSlowInEasing)
                             )
                         }
                     }
                     launch {
+                        if (effectMode.isPersistentOverlay && glowAnim.value < 0.35f) {
+                            glowAnim.snapTo(0.35f)
+                        }
                         glowAnim.animateTo(
                             targetValue = 1f,
                             animationSpec = tween(
-                                durationMillis = if (effectMode == TouchEffectMode.SNAP) 45 else 70,
+                                durationMillis = when (effectMode) {
+                                    TouchEffectMode.SNAP, TouchEffectMode.CRACK -> 42
+                                    TouchEffectMode.FROST -> 75
+                                    else -> 70
+                                },
                                 easing = FastOutSlowInEasing
                             )
                         )
@@ -267,7 +370,10 @@ fun Modifier.bouncyGlassTouch(
                         )
                     }
                     if (doScale) {
-                        val pressMs = if (effectMode == TouchEffectMode.SNAP) 35 else 65
+                        val pressMs = when (effectMode) {
+                            TouchEffectMode.SNAP, TouchEffectMode.CRACK -> 35
+                            else -> 65
+                        }
                         launch {
                             scaleXAnim.animateTo(
                                 targetValue = pressScaleX,
@@ -294,6 +400,8 @@ fun Modifier.bouncyGlassTouch(
                         val reboundSpec = when (effectMode) {
                             TouchEffectMode.PULSE -> spring<Float>(dampingRatio = 0.56f, stiffness = 290f)
                             TouchEffectMode.SNAP -> spring<Float>(dampingRatio = 0.50f, stiffness = 980f)
+                            TouchEffectMode.FROST -> spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+                            TouchEffectMode.CRACK -> spring<Float>(dampingRatio = 0.42f, stiffness = 860f)
                             else -> spring<Float>(dampingRatio = 0.24f, stiffness = 500f)
                         }
                         launch {
@@ -309,23 +417,38 @@ fun Modifier.bouncyGlassTouch(
                                 tiltAnim.snapTo(maxTilt * dir)
                                 tiltAnim.animateTo(
                                     targetValue = 0f,
-                                    animationSpec = spring(dampingRatio = 0.26f, stiffness = 480f)
+                                    animationSpec = spring(
+                                        dampingRatio = if (effectMode == TouchEffectMode.CRACK) 0.45f else 0.26f,
+                                        stiffness = if (effectMode == TouchEffectMode.CRACK) 780f else 480f
+                                    )
                                 )
                             }
                         }
                     }
-                    launch {
-                        glowAnim.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(
-                                durationMillis = when (effectMode) {
-                                    TouchEffectMode.GLOW -> 480
-                                    TouchEffectMode.SNAP -> 220
-                                    else -> 380
-                                },
-                                easing = FastOutSlowInEasing
+                    if (!effectMode.isPersistentOverlay) {
+                        launch {
+                            glowAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = when (effectMode) {
+                                        TouchEffectMode.GLOW -> 480
+                                        TouchEffectMode.SNAP -> 220
+                                        else -> 380
+                                    },
+                                    easing = FastOutSlowInEasing
+                                )
                             )
-                        )
+                        }
+                    } else {
+                        // Keep Frost/Crack locked solid until another button is pressed or tab closes
+                        launch {
+                            if (glowAnim.value < 0.99f) {
+                                glowAnim.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -415,6 +538,36 @@ fun Modifier.rubberCardJiggle(
                 launch {
                     shiftYAnim.snapTo(18f)
                     shiftYAnim.animateTo(0f, crisp)
+                }
+            }
+            TouchEffectMode.FROST -> {
+                val chillSettle = spring<Float>(dampingRatio = 0.78f, stiffness = 340f)
+                launch {
+                    scaleXAnim.snapTo(0.97f)
+                    scaleXAnim.animateTo(1f, chillSettle)
+                }
+                launch {
+                    scaleYAnim.snapTo(0.97f)
+                    scaleYAnim.animateTo(1f, chillSettle)
+                }
+                launch {
+                    alphaAnim.snapTo(0.62f)
+                    alphaAnim.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+                }
+            }
+            TouchEffectMode.CRACK -> {
+                val impact = spring<Float>(dampingRatio = 0.46f, stiffness = 820f)
+                launch {
+                    scaleXAnim.snapTo(0.94f)
+                    scaleXAnim.animateTo(1f, impact)
+                }
+                launch {
+                    scaleYAnim.snapTo(0.94f)
+                    scaleYAnim.animateTo(1f, impact)
+                }
+                launch {
+                    shiftYAnim.snapTo(12f)
+                    shiftYAnim.animateTo(0f, impact)
                 }
             }
             TouchEffectMode.STATIC -> Unit

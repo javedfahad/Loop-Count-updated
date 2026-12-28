@@ -152,6 +152,48 @@ fun LiquidRubberTabSwitcher(
                     rightLabelScale.animateTo(1f, crisp)
                 }
             }
+            TouchEffectMode.FROST -> {
+                val chill = spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+                scope.launch {
+                    pillScaleX.snapTo(0.96f)
+                    pillScaleX.animateTo(1f, chill)
+                }
+                scope.launch {
+                    pillScaleY.snapTo(0.96f)
+                    pillScaleY.animateTo(1f, chill)
+                }
+                scope.launch {
+                    leftLabelScale.snapTo(if (targetPage == 0) 1.07f else 0.96f)
+                    leftLabelScale.animateTo(1f, chill)
+                }
+                scope.launch {
+                    rightLabelScale.snapTo(if (targetPage == 1) 1.07f else 0.96f)
+                    rightLabelScale.animateTo(1f, chill)
+                }
+            }
+            TouchEffectMode.CRACK -> {
+                val impact = spring<Float>(dampingRatio = 0.44f, stiffness = 860f)
+                scope.launch {
+                    pillScaleX.snapTo(0.90f)
+                    pillScaleX.animateTo(1f, impact)
+                }
+                scope.launch {
+                    pillScaleY.snapTo(0.90f)
+                    pillScaleY.animateTo(1f, impact)
+                }
+                scope.launch {
+                    pillTilt.snapTo(dir * 1.4f)
+                    pillTilt.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = 780f))
+                }
+                scope.launch {
+                    leftLabelScale.snapTo(if (targetPage == 0) 1.14f else 0.92f)
+                    leftLabelScale.animateTo(1f, impact)
+                }
+                scope.launch {
+                    rightLabelScale.snapTo(if (targetPage == 1) 1.14f else 0.92f)
+                    rightLabelScale.animateTo(1f, impact)
+                }
+            }
         }
     }
 
@@ -170,12 +212,16 @@ fun LiquidRubberTabSwitcher(
         TouchEffectMode.JIGGLE -> 1f + 0.11f * dragWave
         TouchEffectMode.PULSE -> 1f + 0.05f * dragWave
         TouchEffectMode.SNAP -> 1f - 0.04f * dragWave
+        TouchEffectMode.FROST -> 1f + 0.02f * dragWave
+        TouchEffectMode.CRACK -> 1f - 0.05f * dragWave
         TouchEffectMode.GLOW, TouchEffectMode.STATIC -> 1f
     }
     val dragSquashY = when (effectMode) {
         TouchEffectMode.JIGGLE -> 1f - 0.12f * dragWave
         TouchEffectMode.PULSE -> 1f + 0.05f * dragWave
         TouchEffectMode.SNAP -> 1f - 0.04f * dragWave
+        TouchEffectMode.FROST -> 1f + 0.02f * dragWave
+        TouchEffectMode.CRACK -> 1f - 0.05f * dragWave
         TouchEffectMode.GLOW, TouchEffectMode.STATIC -> 1f
     }
     val dragTilt = if (effectMode == TouchEffectMode.JIGGLE) {

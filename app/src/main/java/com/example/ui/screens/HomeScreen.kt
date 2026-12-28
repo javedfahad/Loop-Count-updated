@@ -142,6 +142,7 @@ import com.example.ui.components.TrackItemCard
 import com.example.ui.dialogs.FolderOptionsDialog
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.example.ui.dialogs.DualListenLaunchAction
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
 import com.example.ui.dialogs.VoiceFolderLoopChoiceDialog
@@ -157,7 +158,12 @@ import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
 import com.example.util.VoiceCommand
 import com.example.util.VoiceCommandParser
+import com.example.util.VoiceDualListenAction
+import com.example.util.VoiceEffectTarget
 import com.example.util.VoicePlaybackAction
+import com.example.util.VoiceSegment
+import com.example.util.VoiceSegmentType
+import com.example.util.VoiceSortField
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
 
@@ -197,7 +203,10 @@ fun HomeScreen(
     onAddTrackToFolder: (Long, AudioTrack) -> Unit = { _, _ -> },
     onAddMultipleTracksToFolder: ((Long, List<AudioTrack>) -> Unit)? = null,
     onCreateFolderWithTrack: (String, AudioTrack) -> Unit = { _, _ -> },
-    onCreateFolderWithMultipleTracks: ((String, List<AudioTrack>) -> Unit)? = null
+    onCreateFolderWithMultipleTracks: ((String, List<AudioTrack>) -> Unit)? = null,
+    onSetEffectMode: (TouchEffectMode) -> Unit = {},
+    onOpenDualListen: (DualListenLaunchAction?) -> Unit = {},
+    onReorderFolderTracks: (UserFolder, List<AudioTrack>) -> Unit = { _, _ -> }
 ) {
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = selectedTab.coerceIn(0, 1), pageCount = { 2 })
@@ -213,6 +222,7 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(SortMode.TITLE) }
+    var sortDescending by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
 
     // Multi-select state
@@ -311,25 +321,160 @@ fun HomeScreen(
                     showToast("Play a song first to repeat it")
                 }
             }
+            is VoiceCommand.PlaySegmentCurrent -> {
+                val active = playbackState.currentTrack
+                if (active == null) {
+                    showToast("Play a song first or say the song name")
+                    return
+                }
+                val durText = AudioTrack.formatDuration(cmd.segment.durationMs)
+                val queue = if (playbackState.queue.isNotEmpty()) playbackState.queue else tracks
+                val repeat = cmd.repeatCount ?: 0
+                val stopAfter = if (repeat > 0) cmd.stopAfterFinish || true else true
+                if (cmd.segment.type == VoiceSegmentType.LAST) {
+                    val startMs = if (active.durationMs > 0L) {
+                        (active.durationMs - cmd.segment.durationMs).coerceAtLeast(0L)
+                    } else 0L
+                    playerManager.playTrackSegment(
+                        track = active,
+                        queue = queue,
+                        startPositionMs = startMs,
+                        endPositionMs = null,
+                        fromEndDurationMs = cmd.segment.durationMs,
+                        repeatCount = repeat,
+                        stopAfterFinish = stopAfter
+                    )
+                    val extra = if (repeat > 0) " • ${repeat}x" else ""
+                    showToast("Playing ${active.displayTitle} (last $durText$extra)")
+                } else {
+                    val endMs = if (active.durationMs > 0L) {
+                        cmd.segment.durationMs.coerceAtMost(active.durationMs)
+                    } else cmd.segment.durationMs
+                    playerManager.playTrackSegment(
+                        track = active,
+                        queue = queue,
+                        startPositionMs = 0L,
+                        endPositionMs = endMs,
+                        repeatCount = repeat,
+                        stopAfterFinish = stopAfter
+                    )
+                    val extra = if (repeat > 0) " • ${repeat}x" else ""
+                    showToast("Playing ${active.displayTitle} (first $durText$extra)")
+                }
+            }
+            is VoiceCommand.SeekCurrent -> {
+                val active = playbackState.currentTrack
+                if (active == null) {
+                    showToast("Play a song or book first, or say its name")
+                    return
+                }
+                val dur = if (playbackState.durationMs > 0L) playbackState.durationMs else active.durationMs
+                val target = if (dur > 1_000L) {
+                    cmd.positionMs.coerceIn(0L, dur - 1_000L)
+                } else {
+                    cmd.positionMs.coerceAtLeast(0L)
+                }
+                playerManager.seekTo(target)
+                if (!playbackState.isPlaying) {
+                    playerManager.play()
+                }
+                showToast("Playing from ${AudioTrack.formatDuration(target)}")
+            }
+            is VoiceCommand.ResumeTrack -> {
+                val match = VoiceCommandParser.findBestTrack(cmd.query, tracks)
+                if (match != null) {
+                    playerManager.resumeTrack(match, tracks)
+                    showToast("Resuming ${match.displayTitle}")
+                } else {
+                    searchQuery = cmd.query
+                    isSearchActive = true
+                    coroutineScope.launch { pagerState.scrollToPage(0) }
+                    showToast("No song or book matched \"${cmd.query}\"")
+                }
+            }
             is VoiceCommand.PlayTrack -> {
                 val match = VoiceCommandParser.findBestTrack(cmd.query, tracks)
                 if (match != null) {
-                    playerManager.playTrack(match, tracks)
-                    if (cmd.repeatCount != null) {
-                        playerManager.setRepeatCount(cmd.repeatCount, cmd.stopAfterFinish)
-                        val suffix = if (cmd.stopAfterFinish) " & stop" else ""
-                        showToast("Playing ${match.displayTitle} (${cmd.repeatCount}x$suffix)")
-                    } else if (cmd.stopAfterFinish) {
-                        playerManager.setStopAfterCurrentTrack(true)
-                        showToast("Playing ${match.displayTitle} (stop after)")
+                    val seg = cmd.segment
+                    val explicitStart = cmd.startPositionMs
+                    if (seg != null) {
+                        val durText = AudioTrack.formatDuration(seg.durationMs)
+                        val repeat = cmd.repeatCount ?: 0
+                        val stopAfter = if (repeat > 0) cmd.stopAfterFinish || true else true
+                        if (seg.type == VoiceSegmentType.LAST) {
+                            val startMs = if (match.durationMs > 0L) {
+                                (match.durationMs - seg.durationMs).coerceAtLeast(0L)
+                            } else 0L
+                            playerManager.playTrackSegment(
+                                track = match,
+                                queue = tracks,
+                                startPositionMs = startMs,
+                                endPositionMs = null,
+                                fromEndDurationMs = seg.durationMs,
+                                repeatCount = repeat,
+                                stopAfterFinish = stopAfter
+                            )
+                            val extra = if (repeat > 0) " • ${repeat}x" else ""
+                            showToast("Playing ${match.displayTitle} (last $durText$extra)")
+                        } else {
+                            val endMs = if (match.durationMs > 0L) {
+                                seg.durationMs.coerceAtMost(match.durationMs)
+                            } else seg.durationMs
+                            playerManager.playTrackSegment(
+                                track = match,
+                                queue = tracks,
+                                startPositionMs = 0L,
+                                endPositionMs = endMs,
+                                repeatCount = repeat,
+                                stopAfterFinish = stopAfter
+                            )
+                            val extra = if (repeat > 0) " • ${repeat}x" else ""
+                            showToast("Playing ${match.displayTitle} (first $durText$extra)")
+                        }
+                    } else if (explicitStart != null) {
+                        val startMs = if (match.durationMs > 1_000L) {
+                            explicitStart.coerceIn(0L, match.durationMs - 1_000L)
+                        } else {
+                            explicitStart.coerceAtLeast(0L)
+                        }
+                        if (cmd.repeatCount != null || cmd.stopAfterFinish) {
+                            playerManager.playTrackSegment(
+                                track = match,
+                                queue = tracks,
+                                startPositionMs = startMs,
+                                endPositionMs = null,
+                                repeatCount = cmd.repeatCount ?: 0,
+                                stopAfterFinish = cmd.stopAfterFinish
+                            )
+                        } else {
+                            playerManager.playTrack(match, tracks, startPositionMs = startMs)
+                        }
+                        val timeText = AudioTrack.formatDuration(startMs)
+                        val extra = when {
+                            cmd.repeatCount != null && cmd.stopAfterFinish -> " (${cmd.repeatCount}x & stop)"
+                            cmd.repeatCount != null -> " (${cmd.repeatCount}x)"
+                            cmd.stopAfterFinish -> " (stop after)"
+                            else -> ""
+                        }
+                        showToast("Playing ${match.displayTitle} from $timeText$extra")
                     } else {
-                        showToast("Playing ${match.displayTitle}")
+                        playerManager.playTrack(match, tracks)
+                        if (cmd.repeatCount != null) {
+                            playerManager.setRepeatCount(cmd.repeatCount, cmd.stopAfterFinish)
+                            val suffix = if (cmd.stopAfterFinish) " & stop" else ""
+                            showToast("Playing ${match.displayTitle} (${cmd.repeatCount}x$suffix)")
+                        } else if (cmd.stopAfterFinish) {
+                            playerManager.setStopAfterCurrentTrack(true)
+                            showToast("Playing ${match.displayTitle} (stop after)")
+                        } else {
+                            showToast("Playing ${match.displayTitle}")
+                        }
                     }
                 } else {
                     searchQuery = cmd.query
                     isSearchActive = true
                     coroutineScope.launch { pagerState.scrollToPage(0) }
-                    showToast("Searching for \"${cmd.query}\"")
+                    showToast("No song matched \"${cmd.query}\"")
                 }
             }
             is VoiceCommand.FolderCommand -> {
@@ -362,7 +507,10 @@ fun HomeScreen(
                     "device_${matchedFolder.name}"
                 }
                 val loopCount = cmd.loopCount
-                if (loopCount == null) {
+                if (cmd.resumeSaved && matchedFolder.tracks.isNotEmpty()) {
+                    playerManager.resumeFolder(folderKey, matchedFolder.tracks)
+                    showToast("Resuming folder ${matchedFolder.name}")
+                } else if (loopCount == null) {
                     onOpenFolderDetail(matchedFolder)
                     showToast("Opened folder ${matchedFolder.name}")
                 } else if (matchedFolder.tracks.isEmpty()) {
@@ -390,6 +538,185 @@ fun HomeScreen(
                     )
                 }
             }
+            is VoiceCommand.SetEffect -> {
+                val targetMode = when (cmd.mode) {
+                    VoiceEffectTarget.JIGGLE -> TouchEffectMode.JIGGLE
+                    VoiceEffectTarget.PULSE -> TouchEffectMode.PULSE
+                    VoiceEffectTarget.GLOW -> TouchEffectMode.GLOW
+                    VoiceEffectTarget.SNAP -> TouchEffectMode.SNAP
+                    VoiceEffectTarget.FROST -> TouchEffectMode.FROST
+                    VoiceEffectTarget.CRACK -> TouchEffectMode.CRACK
+                    VoiceEffectTarget.STATIC -> TouchEffectMode.STATIC
+                }
+                onSetEffectMode(targetMode)
+                showToast("Effect changed to ${targetMode.displayName}")
+            }
+            is VoiceCommand.DualListen -> {
+                val launchAction = when (cmd.action) {
+                    VoiceDualListenAction.HOST -> DualListenLaunchAction.HOST
+                    VoiceDualListenAction.JOIN -> DualListenLaunchAction.JOIN
+                    VoiceDualListenAction.OPEN -> null
+                }
+                onOpenDualListen(launchAction)
+                val desc = when (cmd.action) {
+                    VoiceDualListenAction.HOST -> "Opening Dual Listen as Host"
+                    VoiceDualListenAction.JOIN -> "Opening Dual Listen to Join"
+                    VoiceDualListenAction.OPEN -> "Opening Dual Listen"
+                }
+                showToast(desc)
+            }
+            is VoiceCommand.SortCommand -> {
+                val mappedField = when (cmd.field) {
+                    VoiceSortField.TITLE -> SortMode.TITLE
+                    VoiceSortField.ARTIST -> SortMode.ARTIST
+                    VoiceSortField.DURATION -> SortMode.DURATION
+                    VoiceSortField.DATE_ADDED -> SortMode.DATE_ADDED
+                }
+                val directionLabel = if (cmd.ascending) "ascending" else "descending"
+                val fieldLabel = when (cmd.field) {
+                    VoiceSortField.TITLE -> "alphabetical"
+                    VoiceSortField.ARTIST -> "artist"
+                    VoiceSortField.DURATION -> "length"
+                    VoiceSortField.DATE_ADDED -> "date added"
+                }
+                val fQuery = cmd.folderQuery
+                if (!fQuery.isNullOrBlank()) {
+                    val deviceFolderWrappers = deviceFolders.map { (name, list) ->
+                        UserFolder(id = -1L, name = name, createdAt = 0L, tracks = list)
+                    }
+                    val targetFolder = VoiceCommandParser.findBestFolder(fQuery, userFolders)
+                        ?: VoiceCommandParser.findBestFolder(fQuery, deviceFolderWrappers)
+                    if (targetFolder == null) {
+                        showToast("No folder matched \"$fQuery\"")
+                        return
+                    }
+                    val sorted = when (cmd.field) {
+                        VoiceSortField.TITLE -> if (cmd.ascending) {
+                            targetFolder.tracks.sortedBy { it.displayTitle.lowercase() }
+                        } else {
+                            targetFolder.tracks.sortedByDescending { it.displayTitle.lowercase() }
+                        }
+                        VoiceSortField.ARTIST -> if (cmd.ascending) {
+                            targetFolder.tracks.sortedBy { it.displayArtist.lowercase() }
+                        } else {
+                            targetFolder.tracks.sortedByDescending { it.displayArtist.lowercase() }
+                        }
+                        VoiceSortField.DURATION -> if (cmd.ascending) {
+                            targetFolder.tracks.sortedBy { it.durationMs }
+                        } else {
+                            targetFolder.tracks.sortedByDescending { it.durationMs }
+                        }
+                        VoiceSortField.DATE_ADDED -> if (cmd.ascending) {
+                            targetFolder.tracks.sortedBy { it.dateAdded }
+                        } else {
+                            targetFolder.tracks.sortedByDescending { it.dateAdded }
+                        }
+                    }
+                    onReorderFolderTracks(targetFolder, sorted)
+                    onOpenFolderDetail(targetFolder.copy(tracks = sorted))
+                    showToast("Sorted ${targetFolder.name} by $fieldLabel ($directionLabel)")
+                } else {
+                    sortMode = mappedField
+                    sortDescending = !cmd.ascending
+                    coroutineScope.launch { pagerState.scrollToPage(0) }
+                    showToast("Sorted songs by $fieldLabel ($directionLabel)")
+                }
+            }
+            is VoiceCommand.CreateFolder -> {
+                val properName = cmd.folderName.toProperTitleCase()
+                val tQuery = cmd.trackQuery
+                if (!tQuery.isNullOrBlank()) {
+                    val match = VoiceCommandParser.findBestTrack(tQuery, tracks)
+                    if (match != null) {
+                        onCreateFolderWithTrack(properName, match)
+                        coroutineScope.launch { pagerState.scrollToPage(1) }
+                        showToast("Created \"$properName\" with ${match.displayTitle}")
+                    } else {
+                        onCreateFolder(properName)
+                        coroutineScope.launch { pagerState.scrollToPage(1) }
+                        showToast("Created \"$properName\" (no song matched \"$tQuery\")")
+                    }
+                } else {
+                    onCreateFolder(properName)
+                    coroutineScope.launch { pagerState.scrollToPage(1) }
+                    showToast("Created folder \"$properName\"")
+                }
+            }
+            is VoiceCommand.AddTrackToFolder -> {
+                val trackMatch = VoiceCommandParser.findBestTrack(cmd.trackQuery, tracks)
+                val folderMatch = VoiceCommandParser.findBestFolder(cmd.folderQuery, userFolders)
+                when {
+                    trackMatch == null -> showToast("No song matched \"${cmd.trackQuery}\"")
+                    folderMatch == null -> {
+                        val properName = cmd.folderQuery.toProperTitleCase()
+                        onCreateFolderWithTrack(properName, trackMatch)
+                        showToast("Created \"$properName\" and added ${trackMatch.displayTitle}")
+                    }
+                    else -> {
+                        onAddTrackToFolder(folderMatch.id, trackMatch)
+                        showToast("Added ${trackMatch.displayTitle} to ${folderMatch.name}")
+                    }
+                }
+            }
+            is VoiceCommand.CreateFolderFromRange -> {
+                val sourceTracks = if (!cmd.sourceFolderQuery.isNullOrBlank()) {
+                    val deviceFolderWrappers = deviceFolders.map { (name, list) ->
+                        UserFolder(id = -1L, name = name, createdAt = 0L, tracks = list)
+                    }
+                    val srcFolder = VoiceCommandParser.findBestFolder(cmd.sourceFolderQuery, userFolders)
+                        ?: VoiceCommandParser.findBestFolder(cmd.sourceFolderQuery, deviceFolderWrappers)
+                    if (srcFolder == null) {
+                        showToast("No folder matched \"${cmd.sourceFolderQuery}\"")
+                        return
+                    }
+                    srcFolder.tracks
+                } else {
+                    tracks
+                }
+                if (sourceTracks.isEmpty()) {
+                    showToast("No songs available for that range")
+                    return
+                }
+                val fromIdx = (cmd.startIndex - 1).coerceIn(0, sourceTracks.lastIndex)
+                val toIdx = (cmd.endIndex - 1).coerceIn(fromIdx, sourceTracks.lastIndex)
+                val slice = sourceTracks.subList(fromIdx, toIdx + 1).toList()
+                val properName = cmd.newFolderName.toProperTitleCase()
+                onCreateFolderWithMultipleTracks?.invoke(properName, slice) ?: run {
+                    onCreateFolder(properName)
+                }
+                coroutineScope.launch { pagerState.scrollToPage(1) }
+                showToast("Created \"$properName\" with ${slice.size} songs (#${fromIdx + 1}–#${toIdx + 1})")
+            }
+            is VoiceCommand.PlayFolderTrackNumber -> {
+                val targetFolder = if (!cmd.folderQuery.isNullOrBlank()) {
+                    val deviceFolderWrappers = deviceFolders.map { (name, list) ->
+                        UserFolder(id = -1L, name = name, createdAt = 0L, tracks = list)
+                    }
+                    VoiceCommandParser.findBestFolder(cmd.folderQuery, userFolders)
+                        ?: VoiceCommandParser.findBestFolder(cmd.folderQuery, deviceFolderWrappers)
+                } else null
+                if (!cmd.folderQuery.isNullOrBlank() && targetFolder == null) {
+                    showToast("No folder matched \"${cmd.folderQuery}\"")
+                    return
+                }
+                val list = targetFolder?.tracks ?: tracks
+                if (list.isEmpty()) {
+                    showToast("That folder has no songs")
+                    return
+                }
+                val idx = cmd.trackNumber - 1
+                if (idx !in list.indices) {
+                    showToast("Only ${list.size} songs available (asked for #${cmd.trackNumber})")
+                    return
+                }
+                val chosen = list[idx]
+                val folderKey = targetFolder?.let {
+                    if (it.id > 0L) "user_${it.id}" else "device_${it.name}"
+                }
+                playerManager.playTrack(chosen, list, startPositionMs = 0L, folderKey = folderKey)
+                val where = if (targetFolder != null) " from ${targetFolder.name}" else ""
+                showToast("Playing #${cmd.trackNumber}$where: ${chosen.displayTitle}")
+            }
             is VoiceCommand.Search -> {
                 val query = cmd.query.trim()
                 if (query.isEmpty()) {
@@ -398,13 +725,20 @@ fun HomeScreen(
                 }
                 searchQuery = query
                 isSearchActive = true
-                val matchesSong = tracks.any {
+                val exactSong = tracks.any {
                     it.displayTitle.contains(query, ignoreCase = true) ||
                         it.displayArtist.contains(query, ignoreCase = true) ||
                         it.album.contains(query, ignoreCase = true)
                 }
+                val fuzzySong = if (!exactSong) VoiceCommandParser.findBestTrack(query, tracks) != null else false
+                val matchesSong = exactSong || fuzzySong
                 val matchesFolder = userFolders.any { it.name.contains(query, ignoreCase = true) } ||
-                    deviceFolders.keys.any { it.contains(query, ignoreCase = true) }
+                    deviceFolders.keys.any { it.contains(query, ignoreCase = true) } ||
+                    VoiceCommandParser.findBestFolder(query, userFolders) != null ||
+                    VoiceCommandParser.findBestFolder(
+                        query,
+                        deviceFolders.map { (name, list) -> UserFolder(id = -1L, name = name, tracks = list) }
+                    ) != null
                 if (!matchesSong && matchesFolder) {
                     coroutineScope.launch { pagerState.scrollToPage(1) }
                 }
@@ -424,6 +758,7 @@ fun HomeScreen(
         if (pagerState.currentPage != lastJiggledPage) {
             pageJiggleDir = if (pagerState.currentPage > lastJiggledPage) 1f else -1f
             lastJiggledPage = pagerState.currentPage
+            com.example.ui.theme.ActiveTouchEffectTracker.clearIfStale(420L)
             if (isAnimated) pageJiggleTrigger += 1
         }
         if (isMultiSelectMode) {
@@ -479,17 +814,23 @@ fun HomeScreen(
         }
     }
 
-    val filteredTracks = remember(tracks, searchQuery, sortMode) {
-        val filtered = if (searchQuery.isBlank()) {
+    val filteredTracks = remember(tracks, searchQuery, sortMode, sortDescending) {
+        val trimmedQuery = searchQuery.trim()
+        val filtered = if (trimmedQuery.isBlank()) {
             tracks
         } else {
-            tracks.filter {
-                it.displayTitle.contains(searchQuery, ignoreCase = true) ||
-                        it.displayArtist.contains(searchQuery, ignoreCase = true) ||
-                        it.album.contains(searchQuery, ignoreCase = true)
+            val exact = tracks.filter {
+                it.displayTitle.contains(trimmedQuery, ignoreCase = true) ||
+                        it.displayArtist.contains(trimmedQuery, ignoreCase = true) ||
+                        it.album.contains(trimmedQuery, ignoreCase = true)
+            }
+            if (exact.isNotEmpty() || trimmedQuery.length < 3) {
+                exact
+            } else {
+                VoiceCommandParser.filterTracksFuzzy(trimmedQuery, tracks)
             }
         }
-        when (sortMode) {
+        val sorted = when (sortMode) {
             SortMode.TITLE -> filtered.sortedWith(
                 compareBy<AudioTrack> { it.displayTitle.lowercase() }
                     .thenBy { it.displayArtist.lowercase() }
@@ -511,6 +852,8 @@ fun HomeScreen(
                     .thenBy { it.displayTitle.lowercase() }
             )
         }
+        val naturallyDescending = sortMode == SortMode.DURATION || sortMode == SortMode.DATE_ADDED
+        if (sortDescending == naturallyDescending) sorted else sorted.reversed()
     }
 
     // Scroll smoothly back to top whenever user changes sort or search
@@ -1086,7 +1429,10 @@ fun HomeScreen(
                         isSearchActive = isSearchActive,
                         onSearchActiveChange = { isSearchActive = it },
                         sortMode = sortMode,
-                        onSortModeChange = { sortMode = it },
+                        onSortModeChange = {
+                            sortMode = it
+                            sortDescending = (it == SortMode.DURATION || it == SortMode.DATE_ADDED)
+                        },
                         isLoading = isLoading,
                         onRefresh = onRefreshTracks,
                         selectedTabIndex = selectedTabIndex,
@@ -1198,6 +1544,20 @@ fun HomeScreen(
                                     scaleY = 1f - (0.02f * absOffset)
                                     rotationZ = 0f
                                     alpha = 1f - (0.14f * absOffset)
+                                }
+                                TouchEffectMode.FROST -> {
+                                    val s = 1f - (0.025f * absOffset)
+                                    scaleX = s
+                                    scaleY = s
+                                    rotationZ = 0f
+                                    alpha = 1f - (0.28f * absOffset)
+                                }
+                                TouchEffectMode.CRACK -> {
+                                    val s = 1f - (0.04f * absOffset)
+                                    scaleX = s
+                                    scaleY = s
+                                    rotationZ = pageOffset * 0.9f
+                                    alpha = 1f - (0.18f * absOffset)
                                 }
                                 TouchEffectMode.STATIC -> {
                                     scaleX = 1f

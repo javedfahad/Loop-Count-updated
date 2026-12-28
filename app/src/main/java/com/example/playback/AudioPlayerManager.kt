@@ -48,6 +48,9 @@ class AudioPlayerManager(
     private var magicTracksList: List<AudioTrack> = emptyList()
     private var magicLastTrackUri: String? = null
     private var universalLoopOriginalTracks: List<AudioTrack> = emptyList()
+    private var segmentStartMs: Long = 0L
+    private var segmentEndMs: Long? = null
+    private var pendingSegmentFromEndMs: Long? = null
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -248,11 +251,37 @@ class AudioPlayerManager(
                     if (player.isPlaying) {
                         val pos = player.currentPosition.coerceAtLeast(0L)
                         val dur = player.duration.coerceAtLeast(0L)
+
+                        // If a "last N min/sec" voice command started before track duration was known, jump as soon as ExoPlayer reports duration
+                        val pendingFromEnd = pendingSegmentFromEndMs
+                        if (pendingFromEnd != null && dur > 0L) {
+                            pendingSegmentFromEndMs = null
+                            val jumpTo = (dur - pendingFromEnd).coerceAtLeast(0L)
+                            segmentStartMs = jumpTo
+                            player.seekTo(jumpTo)
+                            _state.update {
+                                it.copy(
+                                    currentPositionMs = jumpTo,
+                                    durationMs = dur
+                                )
+                            }
+                            delay(250L)
+                            continue
+                        }
+
                         _state.update {
                             it.copy(
                                 currentPositionMs = pos,
                                 durationMs = if (dur > 0) dur else it.durationMs
                             )
+                        }
+
+                        // Stop/repeat cleanly at the end of a "first N min/sec" voice segment
+                        val endBound = segmentEndMs
+                        if (endBound != null && pos >= endBound) {
+                            handleTrackEndedNaturally()
+                            delay(250L)
+                            continue
                         }
 
                         // Save position every ~1 second (4 ticks * 250ms)
@@ -380,8 +409,14 @@ class AudioPlayerManager(
         folderKey: String? = null,
         isInternalMagicCall: Boolean = false,
         preserveCustomRange: Boolean = false,
-        preserveFolderLoop: Boolean = false
+        preserveFolderLoop: Boolean = false,
+        preserveSegment: Boolean = false
     ) {
+        if (!preserveSegment) {
+            segmentStartMs = 0L
+            segmentEndMs = null
+            pendingSegmentFromEndMs = null
+        }
         if (folderKey != null) {
             activeFolderKey = folderKey
         }
@@ -430,6 +465,49 @@ class AudioPlayerManager(
         } catch (e: Exception) {
             android.util.Log.e("AudioPlayerManager", "Failed to start playback for track ${track.title}: ${e.message}", e)
         }
+    }
+
+    /**
+     * Plays a specific time segment of a track (e.g., voice command "play last 2 minutes" or "play first 2 minutes").
+     * When [fromEndDurationMs] is provided and track duration is not yet known, jumps automatically once ExoPlayer reports duration.
+     */
+    fun playTrackSegment(
+        track: AudioTrack,
+        queue: List<AudioTrack> = listOf(track),
+        startPositionMs: Long,
+        endPositionMs: Long? = null,
+        fromEndDurationMs: Long? = null,
+        repeatCount: Int = 0,
+        stopAfterFinish: Boolean = true
+    ) {
+        val safeStart = startPositionMs.coerceAtLeast(0L)
+        val safeEnd = endPositionMs?.coerceAtLeast(safeStart + 500L)
+        val safeRepeat = repeatCount.coerceAtLeast(0)
+        val safeStop = if (safeRepeat == Int.MAX_VALUE) false else stopAfterFinish
+
+        segmentStartMs = safeStart
+        segmentEndMs = safeEnd
+        pendingSegmentFromEndMs = if (fromEndDurationMs != null && track.durationMs <= 0L) {
+            fromEndDurationMs.coerceAtLeast(0L)
+        } else {
+            null
+        }
+
+        _state.update {
+            it.copy(
+                repeatCountTotal = safeRepeat,
+                remainingCount = safeRepeat,
+                stopAfterFinish = safeStop
+            )
+        }
+
+        playTrack(
+            track = track,
+            queue = queue,
+            startPositionMs = safeStart,
+            preserveSegment = true
+        )
+        updateMediaMetadata()
     }
 
     /**
@@ -916,6 +994,9 @@ class AudioPlayerManager(
         exoPlayer?.stop()
         exoPlayer?.volume = 1.0f
         universalLoopOriginalTracks = emptyList()
+        segmentStartMs = 0L
+        segmentEndMs = null
+        pendingSegmentFromEndMs = null
         _state.update {
             it.copy(
                 isPlaying = false,
@@ -943,6 +1024,9 @@ class AudioPlayerManager(
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         exoPlayer?.volume = 1.0f
+        segmentStartMs = 0L
+        segmentEndMs = null
+        pendingSegmentFromEndMs = null
         releaseWakeLock()
         positionUpdateJob?.cancel()
         universalLoopOriginalTracks = emptyList()
@@ -1185,6 +1269,9 @@ class AudioPlayerManager(
         val safeStopAfterFinish = if (safeCount == Int.MAX_VALUE) false else stopAfterFinish
         if (safeCount > 0) {
             universalLoopOriginalTracks = emptyList()
+            segmentStartMs = 0L
+            segmentEndMs = null
+            pendingSegmentFromEndMs = null
         }
         _state.update {
             it.copy(
@@ -1332,11 +1419,12 @@ class AudioPlayerManager(
         }
 
         // 2. Check Repeat Count
+        val replayStartMs = segmentStartMs
         if (currentState.repeatCountTotal > 0) {
             // Infinite repeat mode: repeat continuously without a countdown
             if (currentState.repeatCountTotal == Int.MAX_VALUE) {
                 updateMediaMetadata()
-                player.seekTo(0)
+                player.seekTo(replayStartMs)
                 player.play()
                 return
             }
@@ -1345,10 +1433,10 @@ class AudioPlayerManager(
             val nextRemaining = currentRemaining - 1
 
             if (nextRemaining > 0) {
-                // More repetitions remain -> update remaining and replay current track from 0
+                // More repetitions remain -> update remaining and replay current track/segment
                 _state.update { it.copy(remainingCount = nextRemaining) }
                 updateMediaMetadata()
-                player.seekTo(0)
+                player.seekTo(replayStartMs)
                 player.play()
                 return
             } else {
@@ -1365,17 +1453,24 @@ class AudioPlayerManager(
                 if (currentState.stopAfterFinish) {
                     // STOP after repeat sequence completes!
                     player.pause()
-                    player.seekTo(0)
+                    player.seekTo(replayStartMs)
+                    segmentStartMs = 0L
+                    segmentEndMs = null
+                    pendingSegmentFromEndMs = null
                     _state.update {
                         it.copy(
                             isPlaying = false,
-                            stopAfterFinish = false
+                            stopAfterFinish = false,
+                            currentPositionMs = replayStartMs
                         )
                     }
                     updateMediaMetadata()
                     return
                 } else {
                     // Repeat sequence finished, but Stop is NOT enabled -> proceed to next song in queue/library!
+                    segmentStartMs = 0L
+                    segmentEndMs = null
+                    pendingSegmentFromEndMs = null
                     val queue = currentState.queue
                     if (queue.isNotEmpty()) {
                         val nextIndex = currentState.queueIndex + 1
@@ -1394,13 +1489,17 @@ class AudioPlayerManager(
 
         // 3. Repeat is OFF: Check Stop After Finish
         if (currentState.stopAfterFinish) {
-            // Stop after this single playback naturally finishes!
+            // Stop after this single playback/segment naturally finishes!
             player.pause()
-            player.seekTo(0)
+            player.seekTo(replayStartMs)
+            segmentStartMs = 0L
+            segmentEndMs = null
+            pendingSegmentFromEndMs = null
             _state.update {
                 it.copy(
                     isPlaying = false,
-                    stopAfterFinish = false
+                    stopAfterFinish = false,
+                    currentPositionMs = replayStartMs
                 )
             }
             updateMediaMetadata()
