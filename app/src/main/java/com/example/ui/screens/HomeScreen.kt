@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -233,23 +238,56 @@ fun HomeScreen(
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var wasPlayingBeforeVoice by remember { mutableStateOf(false) }
     var pendingFolderLoop by remember { mutableStateOf<VoiceFolderLoopRequest?>(null) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    fun openVoiceDialog() {
+        // Pause active playback so the microphone hears the user instead of music
+        if (playbackState.isPlaying) {
+            wasPlayingBeforeVoice = true
+            playerManager.pause()
+        } else {
+            wasPlayingBeforeVoice = false
+        }
+        showVoiceDialog = true
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            showVoiceDialog = true
+            openVoiceDialog()
         } else {
-            Toast.makeText(
-                context,
-                "Allow microphone access to use voice commands",
-                Toast.LENGTH_SHORT
-            ).show()
+            val activity = context as? Activity
+            val permanentlyDenied = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.RECORD_AUDIO
+                )
+            if (permanentlyDenied) {
+                Toast.makeText(
+                    context,
+                    "Enable Microphone in App Settings for voice commands",
+                    Toast.LENGTH_LONG
+                ).show()
+                runCatching {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    context.startActivity(intent)
+                }
+            } else {
+                Toast.makeText(
+                    context,
+                    "Allow microphone access to use voice commands",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -261,7 +299,7 @@ fun HomeScreen(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            showVoiceDialog = true
+            openVoiceDialog()
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -1231,10 +1269,32 @@ fun HomeScreen(
     if (showVoiceDialog) {
         VoiceListenDialog(
             onResult = { transcript ->
+                val shouldResumeAfter = wasPlayingBeforeVoice
+                wasPlayingBeforeVoice = false
                 showVoiceDialog = false
+                val parsed = VoiceCommandParser.parse(transcript)
+                val changesPlaybackOrNav = parsed is VoiceCommand.Playback ||
+                    parsed is VoiceCommand.PlayTrack ||
+                    parsed is VoiceCommand.ResumeTrack ||
+                    parsed is VoiceCommand.SeekCurrent ||
+                    parsed is VoiceCommand.PlaySegmentCurrent ||
+                    parsed is VoiceCommand.RepeatCurrent ||
+                    parsed is VoiceCommand.FolderCommand ||
+                    parsed is VoiceCommand.PlayFolderTrackNumber ||
+                    parsed is VoiceCommand.DualListen
                 handleVoiceTranscript(transcript)
+                if (shouldResumeAfter && !changesPlaybackOrNav) {
+                    playerManager.play()
+                }
             },
-            onDismiss = { showVoiceDialog = false }
+            onDismiss = {
+                val shouldResume = wasPlayingBeforeVoice
+                wasPlayingBeforeVoice = false
+                showVoiceDialog = false
+                if (shouldResume) {
+                    playerManager.play()
+                }
+            }
         )
     }
 

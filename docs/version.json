@@ -1,10 +1,10 @@
 {
-  "versionCode": 9,
-  "versionName": "1.8",
+  "versionCode": 10,
+  "versionName": "1.9",
   "releaseDate": "28/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18694155,
+  "sizeBytes": 18710623,
   "sizeLabel": "17.8 MB",
-  "sha256": "f13de8eb6641883b365c3b8e183648352f90c665592258cd29ea6d30059622e2",
-  "changelog": "• New persistent Frost (frozen ice) & Crack (tempered-glass shatter) touch effects that stay on the tapped control until the next tap or tab switch\n• Expanded Voice Commands (Beta): fuzzy/phonetic song search, segment playback (last/first N min), audiobook timestamp resume, continuous listening, and touch-action controls (change effect, Dual Listen host/join, sort, create/add folders, play track #)\n• 2 new logos & opening animations: Aurora Equalizer (circular purple & blue emblem) & Golden Vinyl — plus automatic home-screen app icon matching\n• Purple & blue orbiting circle glow around logos on About and Support screens\n• Full responsiveness polish across phones, passport/book foldables, tablets & split-screen multitasking\n• In-app Check for Update directly from eertlab.in (updates in place — keeps all custom folders & settings)"
+  "sha256": "b3e7df33b7366ae609ac25f759017d56c8c5e846ca460a58de132dff2b2505ff",
+  "changelog": "• Rebuilt Voice Commands (Beta) mic engine for real Android phones: multi-engine fallback (default, system speech service & Android 12+ offline on-device mic), clean recognizer reuse, proper calling-package setup & App Settings redirect if permanently denied\n• Live audio-level meter bars while listening, editable command box so partial words are never lost, and a one-tap System Mic fallback button\n• Music automatically pauses while listening and smoothly resumes if you cancel or run a non-playback command\n• Includes persistent Frost & Crack glass touch effects, Aurora Equalizer & Golden Vinyl logos + matching home-screen app icons, purple & blue orbiting About/Support halos, and full foldable/tablet/split-screen responsiveness"
 }
