@@ -217,6 +217,9 @@ object WidgetThemeRenderer {
     private fun decodeSampledUri(context: Context, uriString: String, reqSize: Int): Bitmap? {
         return try {
             val uri = Uri.parse(uriString)
+            val scheme = uri.scheme?.lowercase()
+            val authority = uri.authority?.lowercase()
+            if (scheme != "content" || authority != "media") return null
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, boundsOpts)

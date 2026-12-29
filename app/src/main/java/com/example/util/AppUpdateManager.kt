@@ -74,9 +74,11 @@ object AppUpdateManager {
     private fun isTrustedHttpsUrl(urlString: String): Boolean {
         return try {
             val url = URL(urlString)
+            val port = url.port
             url.protocol.equals("https", ignoreCase = true) &&
                 ALLOWED_HOSTS.contains(url.host.lowercase()) &&
-                url.userInfo == null
+                url.userInfo == null &&
+                (port == -1 || port == 443)
         } catch (_: Exception) {
             false
         }
@@ -94,10 +96,16 @@ object AppUpdateManager {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json, application/vnd.android.package-archive, */*")
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Pragma", "no-cache")
                 setRequestProperty("User-Agent", "TunyMusic/${BuildConfig.VERSION_NAME} (Android)")
                 useCaches = false
             }
             val code = connection.responseCode
+            if (!isTrustedHttpsUrl(connection.url.toString())) {
+                connection.disconnect()
+                throw SecurityException("Update connection left trusted eertlab.in HTTPS host.")
+            }
             if (code in setOf(
                     HttpURLConnection.HTTP_MOVED_PERM,
                     HttpURLConnection.HTTP_MOVED_TEMP,

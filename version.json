@@ -1,10 +1,10 @@
 {
-  "versionCode": 12,
-  "versionName": "2.1",
+  "versionCode": 13,
+  "versionName": "2.2",
   "releaseDate": "29/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 130820907,
-  "sizeLabel": "124.8 MB",
-  "sha256": "39b278a875cee3cfdc00ff582e85b50d5cd5ac38de939c5964c41bb16bf1e81d",
-  "changelog": "• 5 Native Home Screen Widgets: Capsule Player, Search & Play, Quick Shortcuts (Folders, Recordings, Voice, Loop), Medium Looper, and Large Showcase — live-matched to your theme, Twin Color blend & custom mix ratio, with one-tap Add to Home Screen & in-app Widgets gallery\n• Offline English Voice Commands powered by bundled on-device speech recognition (works fully offline, zero cloud recording)\n• Dedicated Recordings Hub neatly separated from All Audios & Folders, organized by app & date with privacy-first on-device browsing\n• Twin Color Mix Ratio Slider (10%–90%), color-matched top header (menu bars + Tuny Music title) in Twin & Single Color modes, and alphabetical sidebar navigation\n• Expanded audio-only format support for opening & sharing files from WhatsApp, Telegram, Chrome, and file managers\n• Tested across 74 automated unit tests"
+  "sizeBytes": 86845555,
+  "sizeLabel": "82.8 MB",
+  "sha256": "83194148f703f9330f3ff8685c206181bd907bff1104f2094c7b83b5d2135673",
+  "changelog": "• Slimmer 82.8 MB Android APK (arm64-v8a): dropped emulator-only & legacy binaries so updates download faster and push reliably under GitHub's 100 MB limit\n• Security hardening: strict media-only URI confinement for widget artwork, canonical path check blocking private app directories on incoming file URIs, and tightened HTTPS port & no-cache verification in the in-app updater\n• 5 Native Home Screen Widgets: Capsule Player, Search & Play, Quick Shortcuts, Medium Looper, and Large Showcase — matched to your Twin Color mix ratio\n• Offline English Voice Commands, dedicated Recordings Hub, Twin Color mix ratio slider, color-matched top header, alphabetical sidebar, and expanded audio-only file support\n• Verified across 74 automated unit tests"
 }

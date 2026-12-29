@@ -123,6 +123,18 @@ class MainActivity : ComponentActivity() {
             val scheme = uri.scheme?.lowercase()
             if (scheme != "content" && scheme != "file") return
             if (scheme == "content" && uri.authority == "$packageName.fileprovider") return
+            if (scheme == "file") {
+                val rawPath = uri.path ?: return
+                val canonical = runCatching { java.io.File(rawPath).canonicalPath }.getOrNull() ?: return
+                val blockedRoots = listOfNotNull(
+                    runCatching { dataDir.canonicalPath }.getOrNull(),
+                    runCatching { filesDir.canonicalPath }.getOrNull(),
+                    runCatching { cacheDir.canonicalPath }.getOrNull()
+                )
+                if (blockedRoots.any { root -> canonical == root || canonical.startsWith(root + java.io.File.separator) }) {
+                    return
+                }
+            }
             val resolverMime = runCatching { contentResolver.getType(uri) }.getOrNull()
             val displayName = runCatching {
                 contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
