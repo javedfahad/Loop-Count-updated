@@ -16,8 +16,8 @@ android {
         applicationId = "com.aistudio.tunymusic.kxmptz"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "2.0"
 
         val buildDate = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date())
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")

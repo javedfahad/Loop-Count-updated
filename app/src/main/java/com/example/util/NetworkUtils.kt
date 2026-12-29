@@ -345,11 +345,22 @@ object NetworkUtils {
      * Allows listeners to scan QR codes from screenshots or gallery photos without camera permission.
      */
     fun decodeQrFromBitmap(bitmap: Bitmap): String? {
+        var scaled: Bitmap? = null
         return try {
-            val width = bitmap.width
-            val height = bitmap.height
+            val totalPixels = bitmap.width.toLong() * bitmap.height.toLong()
+            val workBitmap = if (totalPixels > 2_000_000L) {
+                val maxDim = 1400f
+                val ratio = minOf(maxDim / bitmap.width.toFloat(), maxDim / bitmap.height.toFloat())
+                val newW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+                val newH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bitmap, newW, newH, true).also { scaled = it }
+            } else {
+                bitmap
+            }
+            val width = workBitmap.width
+            val height = workBitmap.height
             val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            workBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             val source = RGBLuminanceSource(width, height, pixels)
             val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
             val hints = mapOf(
@@ -363,6 +374,10 @@ object NetworkUtils {
             }
         } catch (_: Exception) {
             null
+        } finally {
+            if (scaled != null && scaled !== bitmap) {
+                try { scaled?.recycle() } catch (_: Exception) {}
+            }
         }
     }
 

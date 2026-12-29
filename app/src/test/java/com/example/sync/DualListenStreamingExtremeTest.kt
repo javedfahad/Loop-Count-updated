@@ -167,7 +167,7 @@ class DualListenStreamingExtremeTest {
         val mp3Seg = SegmentStreamPlanner.computeSegmentBytes(fileSize = 4_000_000L, durationMs = 240_000L)
         assertTrue("MP3 5s chunk should be ~83KB, got $mp3Seg", mp3Seg in 75_000L..95_000L)
 
-        // Huge 40 MB, 3-minute FLAC -> capped at 512 KB for snappy first playback
+        // Huge 40 MB, 3-minute FLAC -> capped at MAX_SEGMENT_BYTES for snappy first playback
         val flacSeg = SegmentStreamPlanner.computeSegmentBytes(fileSize = 40_000_000L, durationMs = 180_000L)
         assertEquals(SegmentStreamPlanner.MAX_SEGMENT_BYTES, flacSeg)
 
@@ -495,5 +495,43 @@ class DualListenStreamingExtremeTest {
 
         buffer.closeAndDelete()
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun `four hour audiobook streams past old 200MB limit and prioritizes mid-book seeks`() {
+        val fourHourMs = 4L * 60L * 60L * 1000L // 14,400,000 ms
+        val audiobookBytes = 350L * 1024L * 1024L // ~350 MB (well above legacy 200 MB cap)
+        assertTrue(audiobookBytes <= AudioChunkCodec.MAX_TRACK_SIZE_BYTES)
+
+        val segBytes = SegmentStreamPlanner.computeSegmentBytes(audiobookBytes, fourHourMs)
+        assertTrue(
+            "Audiobook 5s segment ($segBytes B) must fit inside [MIN_SEGMENT_BYTES, MAX_SEGMENT_BYTES]",
+            segBytes in SegmentStreamPlanner.MIN_SEGMENT_BYTES..SegmentStreamPlanner.MAX_SEGMENT_BYTES
+        )
+
+        val planner = SegmentStreamPlanner(totalSize = audiobookBytes, segmentBytes = segBytes)
+        val midpointMs = fourHourMs / 2L
+        planner.prioritizePosition(positionMs = midpointMs, durationMs = fourHourMs, windowSegments = 2)
+
+        assertEquals(0, planner.nextSegment())
+        val midSeg = planner.segmentIndexForOffset(
+            SegmentStreamPlanner.estimateOffsetForPosition(midpointMs, fourHourMs, audiobookBytes)
+        )
+        assertEquals(midSeg, planner.nextSegment())
+
+        val midOffset = planner.segmentStartOffset(midSeg)
+        val frame = AudioChunkFrame(
+            trackSeq = 42L,
+            segmentIndex = midSeg,
+            offset = midOffset,
+            totalSize = audiobookBytes,
+            isLastInSegment = false,
+            data = ByteArray(AudioChunkCodec.MAX_DATA_BYTES) { 0x3A }
+        )
+        val encoded = AudioChunkCodec.encode(frame)
+        assertTrue(encoded.size < 32_768)
+        val decoded = AudioChunkCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(frame, decoded)
     }
 }

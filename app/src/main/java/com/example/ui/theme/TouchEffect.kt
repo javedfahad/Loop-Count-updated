@@ -30,9 +30,13 @@ enum class TouchEffectMode(
         displayName = "Snap Pop",
         subtitle = "Fast, crisp button pop & sharp card lift"
     ),
+    ICE(
+        displayName = "Ice",
+        subtitle = "Freezes pressed button in hard ice until next tap"
+    ),
     FROST(
         displayName = "Frost",
-        subtitle = "Freezes pressed button in hard ice until next tap"
+        subtitle = "Crystalline frost creeps in from the edges until next tap"
     ),
     CRACK(
         displayName = "Crack",
@@ -47,42 +51,70 @@ enum class TouchEffectMode(
         get() = this != STATIC
 
     val isPersistentOverlay: Boolean
-        get() = this == FROST || this == CRACK
+        get() = this == ICE || this == FROST || this == CRACK
 }
 
 val LocalTouchEffect = staticCompositionLocalOf { TouchEffectMode.STATIC }
 
 /**
- * Tracks the single currently frozen (Frost) or shattered (Crack) control across the app.
- * The effect stays locked on that button/card until the user taps another control
- * or the screen/tab containing it closes.
+ * Tracks currently active persistent touch effects (Ice, Frost, Crack) across the app.
+ * - Normal controls share [GROUP_DEFAULT] (tapping a new control clears the previous one).
+ * - Inside Repeat options, [GROUP_REPEAT_NUMBER] and [GROUP_REPEAT_STOP] can stay active
+ *   together so both the selected repeat count and the Stop toggle show the effect at once.
+ * - Every active effect automatically returns to normal after [AUTO_CLEAR_MS] (15 seconds).
  */
 object ActiveTouchEffectTracker {
-    var activeId: Any? by mutableStateOf(null)
-        private set
-    private var activeTimestampMs: Long = 0L
+    const val AUTO_CLEAR_MS: Long = 15_000L
+    const val GROUP_DEFAULT: String = "default"
+    const val GROUP_REPEAT_NUMBER: String = "repeat_number"
+    const val GROUP_REPEAT_STOP: String = "repeat_stop"
 
-    fun activate(token: Any) {
-        activeId = token
-        activeTimestampMs = android.os.SystemClock.uptimeMillis()
+    private data class ActiveEntry(val token: Any, val timestampMs: Long)
+
+    private val activeEntries = androidx.compose.runtime.mutableStateMapOf<String, ActiveEntry>()
+
+    val activeId: Any?
+        get() = activeEntries[GROUP_DEFAULT]?.token ?: activeEntries.values.firstOrNull()?.token
+
+    fun activate(token: Any, group: String = GROUP_DEFAULT) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (group == GROUP_DEFAULT) {
+            activeEntries.clear()
+            activeEntries[GROUP_DEFAULT] = ActiveEntry(token, now)
+        } else {
+            activeEntries.remove(GROUP_DEFAULT)
+            activeEntries[group] = ActiveEntry(token, now)
+        }
+    }
+
+    fun isActive(token: Any): Boolean =
+        activeEntries.values.any { it.token === token }
+
+    fun activationTimeMs(token: Any): Long =
+        activeEntries.values.firstOrNull { it.token === token }?.timestampMs ?: 0L
+
+    fun clearGroup(group: String) {
+        activeEntries.remove(group)
     }
 
     fun clearIfMatch(token: Any) {
-        if (activeId === token) {
-            activeId = null
-        }
+        val keysToRemove = activeEntries.entries
+            .filter { it.value.token === token }
+            .map { it.key }
+        keysToRemove.forEach { activeEntries.remove(it) }
     }
 
     fun clearIfStale(maxAgeMs: Long = 400L) {
-        if (activeId == null) return
-        val age = android.os.SystemClock.uptimeMillis() - activeTimestampMs
-        if (age > maxAgeMs) {
-            activeId = null
-        }
+        if (activeEntries.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val staleKeys = activeEntries.entries
+            .filter { (now - it.value.timestampMs) > maxAgeMs }
+            .map { it.key }
+        staleKeys.forEach { activeEntries.remove(it) }
     }
 
     fun clear() {
-        activeId = null
+        activeEntries.clear()
     }
 }
 

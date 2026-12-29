@@ -8,6 +8,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.ContextCompat
@@ -43,7 +44,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -156,6 +160,7 @@ class DualListenManager(
     private var hostHeartbeatJob: Job? = null
     private var hostStreamJob: Job? = null
     private var hostStreamPlanner: SegmentStreamPlanner? = null
+    private var pendingHostKickDisconnectJob: Job? = null
     private val openHostPfds = ConcurrentHashMap<Long, ParcelFileDescriptor>()
     private val pendingHostFileEndpoints = ConcurrentHashMap<Long, MutableSet<String>>()
 
@@ -564,10 +569,23 @@ class DualListenManager(
     }
 
     fun stop() {
-        val wasListener = _uiState.value.role == DualListenRole.LISTENER
-        stopAllInternal(keepError = false)
-        if (wasListener && playerManager.state.value.isDualListenStream) {
-            playerManager.stop()
+        val state = _uiState.value
+        val wasHost = state.role == DualListenRole.HOST
+        val wasListener = state.role == DualListenRole.LISTENER
+        val listenersToNotify = if (wasHost) state.connectedListeners.map { it.endpointId } else emptyList()
+        if (listenersToNotify.isNotEmpty()) {
+            try {
+                connectionsClient.sendPayload(
+                    listenersToNotify,
+                    Payload.fromBytes(DualListenCodec.encode(SyncMessage.Kick("Host ended the session")))
+                )
+            } catch (_: Exception) {}
+            stopAllInternal(keepError = false, delayEndpointDisconnectMs = 150L)
+        } else {
+            stopAllInternal(keepError = false)
+        }
+        if (wasListener) {
+            clearListenerStreamPlayback()
         }
     }
 
@@ -626,7 +644,8 @@ class DualListenManager(
                     s.copy(pendingRequests = list, errorMessage = null)
                 }
                 // Auto-accept when listener scanned this host's exact QR code!
-                if (!qrCodeFromListener.isNullOrBlank() &&
+                if (activeSessionCode.isNotBlank() &&
+                    !qrCodeFromListener.isNullOrBlank() &&
                     qrCodeFromListener.equals(activeSessionCode, ignoreCase = true)
                 ) {
                     connectionsClient.acceptConnection(endpointId, payloadCallback)
@@ -906,17 +925,99 @@ class DualListenManager(
 
         hostStreamJob = scope.launch(Dispatchers.IO) {
             var pfd: ParcelFileDescriptor? = null
+            var fileInputStream: FileInputStream? = null
             var raf: java.io.RandomAccessFile? = null
+            var channel: FileChannel? = null
             var tempHostCacheFile: File? = null
             try {
-                pfd = appContext.contentResolver.openFileDescriptor(track.uri, "r") ?: return@launch
-                val fileSize = pfd.statSize.coerceAtLeast(0L)
+                val directFile = if (track.uri.scheme == "file") {
+                    track.uri.path?.let { File(it) }?.takeIf { it.exists() && it.canRead() }
+                } else {
+                    null
+                }
+
+                var fileSize = 0L
+                val ext = resolveExtension(track.uri)
+
+                if (directFile != null) {
+                    fileSize = directFile.length().coerceAtLeast(0L)
+                    if (fileSize > AudioChunkCodec.MAX_TRACK_SIZE_BYTES) {
+                        postHostError("This audio file is too large to share (max 2 GB).")
+                        return@launch
+                    }
+                    if (fileSize <= 0L) {
+                        postHostError("Could not read this audio file to stream.")
+                        return@launch
+                    }
+                    raf = java.io.RandomAccessFile(directFile, "r")
+                    channel = raf.channel
+                } else {
+                    pfd = appContext.contentResolver.openFileDescriptor(track.uri, "r")
+                    if (pfd == null) {
+                        postHostError("Could not open this audio file to stream.")
+                        return@launch
+                    }
+                    fileSize = resolveTrackSize(track.uri, pfd)
+                    if (fileSize > AudioChunkCodec.MAX_TRACK_SIZE_BYTES) {
+                        postHostError("This audio file is too large to share (max 2 GB).")
+                        return@launch
+                    }
+
+                    // Prefer zero-copy positional FileChannel reads so playback starts immediately
+                    // instead of copying an entire song or 4-hour audiobook into cache first.
+                    val directChannel = try {
+                        val fis = FileInputStream(pfd.fileDescriptor)
+                        val ch = fis.channel
+                        val probe = ByteBuffer.allocate(1)
+                        val probed = ch.read(probe, 0L)
+                        if (probed >= 0) {
+                            fileInputStream = fis
+                            if (fileSize <= 0L) {
+                                fileSize = try { ch.size().coerceAtLeast(0L) } catch (_: Exception) { 0L }
+                            }
+                            ch
+                        } else {
+                            try { fis.close() } catch (_: Exception) {}
+                            null
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+
+                    if (directChannel != null && fileSize > 0L) {
+                        channel = directChannel
+                    } else {
+                        // Fallback only for non-seekable streams or providers with unknown size.
+                        try { fileInputStream?.close() } catch (_: Exception) {}
+                        fileInputStream = null
+                        val cacheCopy = File(dualListenCacheDir, "host_src_$seq.$ext")
+                        tempHostCacheFile = cacheCopy
+                        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                            FileOutputStream(cacheCopy).use { out ->
+                                input.copyTo(out, bufferSize = 64 * 1024)
+                            }
+                        }
+                        pfd = null
+                        fileSize = cacheCopy.length().coerceAtLeast(0L)
+                        if (fileSize <= 0L) {
+                            postHostError("Could not read this audio file to stream.")
+                            return@launch
+                        }
+                        if (fileSize > AudioChunkCodec.MAX_TRACK_SIZE_BYTES) {
+                            postHostError("This audio file is too large to share (max 2 GB).")
+                            return@launch
+                        }
+                        raf = java.io.RandomAccessFile(cacheCopy, "r")
+                        channel = raf.channel
+                    }
+                }
+
                 if (fileSize <= 0L || fileSize > AudioChunkCodec.MAX_TRACK_SIZE_BYTES) {
-                    Log.w(TAG, "Track size unavailable/too large ($fileSize); skipping stream")
+                    postHostError("This audio file is too large to share (max 2 GB).")
                     return@launch
                 }
 
-                val ext = resolveExtension(track.uri)
+                val activeChannel = channel ?: return@launch
                 val segmentBytes = SegmentStreamPlanner.computeSegmentBytes(fileSize, track.durationMs)
                 val targetStartOffset = SegmentStreamPlanner.estimateOffsetForPosition(
                     positionMs = positionMs,
@@ -930,7 +1031,7 @@ class DualListenManager(
                 }
                 hostStreamPlanner = planner
 
-                // Send instant TrackMeta packet FIRST so listeners cancel any old stream immediately.
+                // Send TrackMeta right as the readable source is ready so chunk packets follow immediately.
                 val meta = SyncMessage.TrackMeta(
                     trackSeq = seq,
                     title = track.displayTitle,
@@ -949,26 +1050,6 @@ class DualListenManager(
                 )
                 connectionsClient.sendPayload(endpoints, Payload.fromBytes(DualListenCodec.encode(meta)))
 
-                // Read track cleanly by random-access offsets so mid-song seeks jump immediately.
-                val tempStreamFile = if (track.uri.scheme == "file") {
-                    track.uri.path?.let { java.io.File(it) }?.takeIf { it.exists() }
-                } else {
-                    null
-                }
-                val sourceFile = tempStreamFile ?: run {
-                    // Copy content:// FD once into a fast local cache file for seekable segment reads.
-                    val cacheCopy = File(dualListenCacheDir, "host_src_$seq.$ext")
-                    tempHostCacheFile = cacheCopy
-                    ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
-                        FileOutputStream(cacheCopy).use { out ->
-                            input.copyTo(out, bufferSize = 32 * 1024)
-                        }
-                    }
-                    pfd = null
-                    cacheCopy
-                }
-                raf = java.io.RandomAccessFile(sourceFile, "r")
-
                 val frameBuf = ByteArray(AudioChunkCodec.MAX_DATA_BYTES)
                 var segmentsSent = 0
 
@@ -983,8 +1064,8 @@ class DualListenManager(
 
                     while (cursor < segEnd && isActive && seq == hostCurrentSeq) {
                         val toRead = minOf(AudioChunkCodec.MAX_DATA_BYTES.toLong(), segEnd - cursor).toInt()
-                        raf.seek(cursor)
-                        val read = raf.read(frameBuf, 0, toRead)
+                        val readBuf = ByteBuffer.wrap(frameBuf, 0, toRead)
+                        val read = activeChannel.read(readBuf, cursor)
                         if (read <= 0) break
 
                         val data = if (read == frameBuf.size) frameBuf.copyOf() else frameBuf.copyOf(read)
@@ -1003,7 +1084,7 @@ class DualListenManager(
                         )
                         cursor += read
 
-                        // Burst first 5-second chunk (and initial target chunk) at full speed;
+                        // Burst first chunk (and initial target chunk) at full speed;
                         // pace background frames gently so PLAY/PAUSE/SEEK/TRACK never stall.
                         if (segmentsSent >= if (targetStartOffset > 0L) 2 else 1) {
                             delay(SegmentStreamPlanner.BACKGROUND_FRAME_PACE_MS)
@@ -1015,12 +1096,42 @@ class DualListenManager(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed streaming track chunks to listeners", e)
+                postHostError("Could not stream this audio file.")
             } finally {
+                try { channel?.close() } catch (_: Exception) {}
+                try { fileInputStream?.close() } catch (_: Exception) {}
                 try { raf?.close() } catch (_: Exception) {}
                 try { pfd?.close() } catch (_: Exception) {}
                 try { tempHostCacheFile?.delete() } catch (_: Exception) {}
             }
         }
+    }
+
+    private fun resolveTrackSize(uri: Uri, pfd: ParcelFileDescriptor): Long {
+        val stat = pfd.statSize
+        if (stat > 0L) return stat
+        return try {
+            appContext.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx).coerceAtLeast(0L) else 0L
+                } else {
+                    0L
+                }
+            } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun postHostError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
     }
 
     private fun broadcastPlaybackUpdate(action: String, positionMs: Long, isPlaying: Boolean) {
@@ -1140,27 +1251,63 @@ class DualListenManager(
                 }
 
                 if (msg.streamMode && msg.fileSize > 0L) {
-                    val segBytes = if (msg.segmentBytes > 0L) {
+                    if (msg.fileSize > AudioChunkCodec.MAX_TRACK_SIZE_BYTES) {
+                        _uiState.update {
+                            it.copy(
+                                transferProgress = null,
+                                errorMessage = "Host track is too large to stream (max 2 GB)."
+                            )
+                        }
+                        return
+                    }
+                    val usableBytes = try { dualListenCacheDir.usableSpace } catch (_: Exception) { Long.MAX_VALUE }
+                    if (usableBytes in 1L..msg.fileSize + (16L * 1024L * 1024L)) {
+                        _uiState.update {
+                            it.copy(
+                                transferProgress = null,
+                                errorMessage = "Not enough storage on this phone to play this track."
+                            )
+                        }
+                        return
+                    }
+                    val rawSeg = if (msg.segmentBytes > 0L) {
                         msg.segmentBytes
                     } else {
                         SegmentStreamPlanner.computeSegmentBytes(msg.fileSize, msg.durationMs)
                     }
+                    val segBytes = rawSeg
+                        .coerceIn(SegmentStreamPlanner.MIN_SEGMENT_BYTES, SegmentStreamPlanner.MAX_SEGMENT_BYTES)
+                        .coerceAtMost(msg.fileSize)
                     val targetFile = File(
                         dualListenCacheDir,
                         DualListenPolicy.safeCacheFileName(msg.trackSeq, msg.fileExt)
                     )
                     activeLocalAudioFile = targetFile
-                    activeChunkBuffer = ChunkStreamBuffer(
-                        trackSeq = msg.trackSeq,
-                        totalSize = msg.fileSize,
-                        segmentBytes = segBytes,
-                        targetStartOffset = msg.targetStartOffset,
-                        backingFile = targetFile
-                    )
+                    try {
+                        activeChunkBuffer = ChunkStreamBuffer(
+                            trackSeq = msg.trackSeq,
+                            totalSize = msg.fileSize,
+                            segmentBytes = segBytes,
+                            targetStartOffset = msg.targetStartOffset.coerceIn(0L, (msg.fileSize - 1L).coerceAtLeast(0L)),
+                            backingFile = targetFile
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed preparing stream buffer for ${msg.fileSize} bytes", e)
+                        activeLocalAudioFile = null
+                        _uiState.update {
+                            it.copy(
+                                transferProgress = null,
+                                errorMessage = "Not enough storage to play this track."
+                            )
+                        }
+                    }
                     return
                 }
 
-                // Legacy Payload.Type.FILE fallback for older peers
+                // Legacy Payload.Type.FILE fallback for older peers (bounded to protect low-RAM phones)
+                if (pendingMetaByPayloadId.size >= 12) {
+                    pendingMetaByPayloadId.keys.firstOrNull()?.let { pendingMetaByPayloadId.remove(it) }
+                }
                 pendingMetaByPayloadId[msg.filePayloadId] = msg
                 if (completedFileIds.contains(msg.filePayloadId)) {
                     val alreadyHere = completedFileByPayloadId.remove(msg.filePayloadId)
@@ -1190,9 +1337,7 @@ class DualListenManager(
                 if (_uiState.value.role == DualListenRole.LISTENER) {
                     val reason = msg.reason.ifBlank { "Disconnected" }
                     stopAllInternal(keepError = false)
-                    if (playerManager.state.value.isDualListenStream) {
-                        playerManager.stop()
-                    }
+                    clearListenerStreamPlayback()
                     _uiState.update { it.copy(errorMessage = reason) }
                 }
             }
@@ -1424,9 +1569,7 @@ class DualListenManager(
             }
         } else if (state.role == DualListenRole.LISTENER && endpointId == connectedHostEndpointId) {
             stopAllInternal(keepError = false)
-            if (playerManager.state.value.isDualListenStream) {
-                playerManager.stop()
-            }
+            clearListenerStreamPlayback()
             _uiState.update { it.copy(errorMessage = "Host disconnected") }
         }
     }
@@ -1445,7 +1588,16 @@ class DualListenManager(
         }
     }
 
-    private fun stopAllInternal(keepError: Boolean) {
+    private fun clearListenerStreamPlayback() {
+        val ps = playerManager.state.value
+        if (ps.isDualListenStream || ps.currentTrack?.uri?.scheme == "tunydl" || ps.currentTrack?.id == -99999L) {
+            playerManager.dismissPlayer()
+        }
+    }
+
+    private fun stopAllInternal(keepError: Boolean, delayEndpointDisconnectMs: Long = 0L) {
+        pendingHostKickDisconnectJob?.cancel()
+        pendingHostKickDisconnectJob = null
         hostHeartbeatJob?.cancel()
         hostHeartbeatJob = null
         hostStreamJob?.cancel()
@@ -1477,8 +1629,20 @@ class DualListenManager(
         try {
             connectionsClient.stopAdvertising()
             connectionsClient.stopDiscovery()
-            connectionsClient.stopAllEndpoints()
         } catch (_: Exception) {}
+
+        if (delayEndpointDisconnectMs > 0L) {
+            pendingHostKickDisconnectJob = scope.launch {
+                delay(delayEndpointDisconnectMs)
+                try {
+                    connectionsClient.stopAllEndpoints()
+                } catch (_: Exception) {}
+            }
+        } else {
+            try {
+                connectionsClient.stopAllEndpoints()
+            } catch (_: Exception) {}
+        }
 
         scope.launch(Dispatchers.IO) { clearCacheFiles() }
 

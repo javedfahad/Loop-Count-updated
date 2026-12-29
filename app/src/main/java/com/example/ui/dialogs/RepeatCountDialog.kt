@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.ActiveTouchEffectTracker
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.LocalTouchEffect
@@ -98,6 +99,8 @@ fun RepeatCountDialog(
         )
     }
     var stopAfterFinish by remember { mutableStateOf(initialStopAfterFinish) }
+    val stopEffectToken = remember { Any() }
+    val effectModeForDialog = LocalTouchEffect.current
 
     // Drives playful 180-degree spin & bounce on the header icon whenever any option changes
     var headerSpinTrigger by remember { mutableIntStateOf(0) }
@@ -264,6 +267,7 @@ fun RepeatCountDialog(
                         isCustom = false
                         selectedCount = Int.MAX_VALUE
                         stopAfterFinish = false
+                        ActiveTouchEffectTracker.clearGroup(ActiveTouchEffectTracker.GROUP_REPEAT_STOP)
                         headerSpinTrigger++
                     },
                     testTag = "repeat_chip_infinite"
@@ -341,7 +345,18 @@ fun RepeatCountDialog(
 
             fun toggleStopAfter() {
                 if (!isStopAfterDisabled) {
-                    stopAfterFinish = !stopAfterFinish
+                    val next = !stopAfterFinish
+                    stopAfterFinish = next
+                    if (effectModeForDialog.isPersistentOverlay) {
+                        if (next) {
+                            ActiveTouchEffectTracker.activate(
+                                stopEffectToken,
+                                ActiveTouchEffectTracker.GROUP_REPEAT_STOP
+                            )
+                        } else {
+                            ActiveTouchEffectTracker.clearGroup(ActiveTouchEffectTracker.GROUP_REPEAT_STOP)
+                        }
+                    }
                     stopPulseTrigger++
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
@@ -350,12 +365,13 @@ fun RepeatCountDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (!isStopAfterDisabled) {
-                            Modifier.bouncyGlassTouch(scaleDown = 0.93f, cornerRadius = 16.dp)
-                        } else {
-                            Modifier
-                        }
+                    .bouncyGlassTouch(
+                        scaleDown = if (isStopAfterDisabled) 1f else 0.93f,
+                        cornerRadius = 16.dp,
+                        enableGlassFlash = true,
+                        effectGroup = ActiveTouchEffectTracker.GROUP_REPEAT_STOP,
+                        effectToken = stopEffectToken,
+                        activateOnDown = !effectModeForDialog.isPersistentOverlay
                     )
                     .animatedGlassShimmer(enabled = isStopEffectivelyOn, cornerRadius = 16.dp)
                     .drawWithContent {
@@ -448,12 +464,27 @@ fun RepeatCountDialog(
                         onCheckedChange = { newVal ->
                             if (!isStopAfterDisabled) {
                                 stopAfterFinish = newVal
+                                if (effectModeForDialog.isPersistentOverlay) {
+                                    if (newVal) {
+                                        ActiveTouchEffectTracker.activate(
+                                            stopEffectToken,
+                                            ActiveTouchEffectTracker.GROUP_REPEAT_STOP
+                                        )
+                                    } else {
+                                        ActiveTouchEffectTracker.clearGroup(ActiveTouchEffectTracker.GROUP_REPEAT_STOP)
+                                    }
+                                }
                                 stopPulseTrigger++
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         },
                         enabled = !isStopAfterDisabled,
-                        modifier = Modifier.bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 20.dp)
+                        modifier = Modifier.bouncyGlassTouch(
+                            scaleDown = if (isStopAfterDisabled) 1f else 0.88f,
+                            cornerRadius = 20.dp,
+                            enableGlassFlash = false,
+                            activateOnDown = false
+                        )
                     )
                 }
             }
@@ -525,7 +556,7 @@ private fun BentoSelectionChip(
         label = "chip_text"
     )
 
-    // Touch effect state adapting to all 5 Appearance -> Effects presets
+    // Touch effect state adapting to all Appearance -> Effects presets
     val effectMode = LocalTouchEffect.current
     var jiggleTrigger by remember { mutableIntStateOf(0) }
     val scaleXAnim = remember { Animatable(1f) }
@@ -533,7 +564,7 @@ private fun BentoSelectionChip(
     val tiltAnim = remember { Animatable(0f) }
 
     LaunchedEffect(jiggleTrigger, effectMode) {
-        if (effectMode == TouchEffectMode.STATIC || effectMode == TouchEffectMode.GLOW) {
+        if (effectMode == TouchEffectMode.STATIC) {
             scaleXAnim.snapTo(1f)
             scaleYAnim.snapTo(1f)
             tiltAnim.snapTo(0f)
@@ -577,6 +608,12 @@ private fun BentoSelectionChip(
                     }
                     tiltAnim.snapTo(0f)
                 }
+                TouchEffectMode.GLOW -> {
+                    // Pure luminous glass flash with zero wobble (handled by bouncyGlassTouch)
+                    scaleXAnim.snapTo(1f)
+                    scaleYAnim.snapTo(1f)
+                    tiltAnim.snapTo(0f)
+                }
                 TouchEffectMode.SNAP -> {
                     val spec = spring<Float>(dampingRatio = 0.52f, stiffness = 980f)
                     launch {
@@ -589,15 +626,27 @@ private fun BentoSelectionChip(
                     }
                     tiltAnim.snapTo(0f)
                 }
-                TouchEffectMode.FROST -> {
-                    val spec = spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+                TouchEffectMode.ICE -> {
+                    val spec = spring<Float>(dampingRatio = 0.68f, stiffness = 430f)
                     launch {
-                        scaleXAnim.snapTo(0.94f)
+                        scaleXAnim.snapTo(0.93f)
                         scaleXAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
                     }
                     launch {
-                        scaleYAnim.snapTo(0.94f)
+                        scaleYAnim.snapTo(0.93f)
                         scaleYAnim.animateTo(if (isSelected) 1.03f else 1f, spec)
+                    }
+                    tiltAnim.snapTo(0f)
+                }
+                TouchEffectMode.FROST -> {
+                    val spec = spring<Float>(dampingRatio = 0.84f, stiffness = 270f)
+                    launch {
+                        scaleXAnim.snapTo(0.96f)
+                        scaleXAnim.animateTo(if (isSelected) 1.025f else 1f, spec)
+                    }
+                    launch {
+                        scaleYAnim.snapTo(0.96f)
+                        scaleYAnim.animateTo(if (isSelected) 1.025f else 1f, spec)
                     }
                     tiltAnim.snapTo(0f)
                 }
@@ -616,7 +665,7 @@ private fun BentoSelectionChip(
                         tiltAnim.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = 780f))
                     }
                 }
-                TouchEffectMode.GLOW, TouchEffectMode.STATIC -> Unit
+                TouchEffectMode.STATIC -> Unit
             }
         }
     }
@@ -640,10 +689,15 @@ private fun BentoSelectionChip(
                 scaleY = scaleYAnim.value
                 rotationZ = tiltAnim.value
             }
-            .bouncyGlassTouch(scaleDown = 1f, cornerRadius = 12.dp, enableGlassFlash = true)
+            .bouncyGlassTouch(
+                scaleDown = 1f,
+                cornerRadius = 12.dp,
+                enableGlassFlash = true,
+                effectGroup = ActiveTouchEffectTracker.GROUP_REPEAT_NUMBER
+            )
             .clip(RoundedCornerShape(12.dp))
             .clickable {
-                if (effectMode.isAnimated && effectMode != TouchEffectMode.GLOW) jiggleTrigger++
+                if (effectMode.isAnimated) jiggleTrigger++
                 onClick()
             }
             .testTag(testTag),

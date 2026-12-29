@@ -89,52 +89,61 @@ object RingtoneHelper {
 
             val ringtoneFile: File
             val mimeType: String
+            var tempToDelete: File? = null
 
-            if (isTrimmed) {
-                val trimmedWavFile = File(ringtonesDir, "${ringtoneTitle}_${System.currentTimeMillis()}.wav")
-                val trimSuccess = trimAudioToWav(
-                    context = context,
-                    sourceUri = track.uri,
-                    startSec = startSec,
-                    stopSec = stopSec,
-                    outputFile = trimmedWavFile
-                )
+            try {
+                if (isTrimmed) {
+                    val trimmedWavFile = File(ringtonesDir, "${ringtoneTitle}_${System.currentTimeMillis()}.wav")
+                    val trimSuccess = trimAudioToWav(
+                        context = context,
+                        sourceUri = track.uri,
+                        startSec = startSec,
+                        stopSec = stopSec,
+                        outputFile = trimmedWavFile
+                    )
 
-                if (trimSuccess && trimmedWavFile.exists() && trimmedWavFile.length() > 1024) {
-                    ringtoneFile = trimmedWavFile
-                    mimeType = "audio/wav"
+                    if (trimSuccess && trimmedWavFile.exists() && trimmedWavFile.length() > 1024) {
+                        ringtoneFile = trimmedWavFile
+                        mimeType = "audio/wav"
+                    } else {
+                        trimmedWavFile.delete()
+                        // Fallback to original audio if trimming failed
+                        val fallbackFile = File(ringtonesDir, "${ringtoneTitle}_full.mp3")
+                        tempToDelete = fallbackFile
+                        copySourceToFile(context, track.uri, fallbackFile)
+                        ringtoneFile = fallbackFile
+                        mimeType = "audio/mpeg"
+                    }
                 } else {
-                    // Fallback to original audio if trimming failed
-                    val fallbackFile = File(ringtonesDir, "${ringtoneTitle}_full.mp3")
-                    copySourceToFile(context, track.uri, fallbackFile)
-                    ringtoneFile = fallbackFile
+                    val copyFile = File(ringtonesDir, "${ringtoneTitle}_full.mp3")
+                    tempToDelete = copyFile
+                    copySourceToFile(context, track.uri, copyFile)
+                    ringtoneFile = copyFile
                     mimeType = "audio/mpeg"
                 }
-            } else {
-                val copyFile = File(ringtonesDir, "${ringtoneTitle}_full.mp3")
-                copySourceToFile(context, track.uri, copyFile)
-                ringtoneFile = copyFile
-                mimeType = "audio/mpeg"
+                tempToDelete = ringtoneFile
+
+                if (!ringtoneFile.exists() || ringtoneFile.length() <= 0) {
+                    return@withContext Result.failure(Exception("Could not extract ringtone audio file."))
+                }
+
+                // Save into Android MediaStore Ringtones collection
+                val ringtoneUri = insertIntoRingtonesMediaStore(
+                    context = context,
+                    file = ringtoneFile,
+                    title = ringtoneTitle,
+                    mimeType = mimeType,
+                    target = target
+                ) ?: return@withContext Result.failure(Exception("Failed to register ringtone with MediaStore."))
+
+                // Set as the active default ringtone
+                RingtoneManager.setActualDefaultRingtoneUri(context, target.type, ringtoneUri)
+                Log.i(TAG, "Successfully set default ${target.label} to $ringtoneUri")
+
+                Result.success("Set as ${target.label} successfully!")
+            } finally {
+                try { tempToDelete?.delete() } catch (_: Exception) {}
             }
-
-            if (!ringtoneFile.exists() || ringtoneFile.length() <= 0) {
-                return@withContext Result.failure(Exception("Could not extract ringtone audio file."))
-            }
-
-            // Save into Android MediaStore Ringtones collection
-            val ringtoneUri = insertIntoRingtonesMediaStore(
-                context = context,
-                file = ringtoneFile,
-                title = ringtoneTitle,
-                mimeType = mimeType,
-                target = target
-            ) ?: return@withContext Result.failure(Exception("Failed to register ringtone with MediaStore."))
-
-            // Set as the active default ringtone
-            RingtoneManager.setActualDefaultRingtoneUri(context, target.type, ringtoneUri)
-            Log.i(TAG, "Successfully set default ${target.label} to $ringtoneUri")
-
-            Result.success("Set as ${target.label} successfully!")
         } catch (e: Exception) {
             Log.e(TAG, "Error setting ringtone", e)
             Result.failure(e)
@@ -212,7 +221,12 @@ object RingtoneHelper {
             var isOutputEOS = false
             val timeoutUs = 5000L
 
-            while (!isOutputEOS) {
+            val maxOutputBytes = 40L * 1024L * 1024L
+            val maxIterations = 100_000
+            var iterations = 0
+
+            while (!isOutputEOS && iterations < maxIterations && totalAudioLen < maxOutputBytes) {
+                iterations++
                 if (!isInputEOS) {
                     val inputBufferIndex = decoder.dequeueInputBuffer(timeoutUs)
                     if (inputBufferIndex >= 0) {
@@ -254,6 +268,10 @@ object RingtoneHelper {
             outputStream.flush()
             outputStream.close()
             outputStream = null
+
+            if (totalAudioLen <= 0L) {
+                return false
+            }
 
             // Write real WAV header with total audio length
             updateWavHeader(outputFile, totalAudioLen, sampleRate, channelCount)

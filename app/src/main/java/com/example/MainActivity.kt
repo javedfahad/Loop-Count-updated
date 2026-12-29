@@ -108,8 +108,11 @@ class MainActivity : ComponentActivity() {
         }
 
         if (uri != null) {
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "content" && scheme != "file") return
+            if (scheme == "content" && uri.authority == "$packageName.fileprovider") return
             try {
-                if (uri.scheme == "content") {
+                if (scheme == "content") {
                     if ((incomingIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
                         contentResolver.takePersistableUriPermission(
                             uri,
@@ -158,6 +161,16 @@ class MainActivity : ComponentActivity() {
         }
         if (hasPermission && !viewModel.uiState.value.permissionGranted) {
             viewModel.setPermissionGranted(true)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            com.example.util.AppIconSwitcher.applyPendingIcon(
+                context = this,
+                fallbackStyle = com.example.ui.components.BrandPreferences.load(this)
+            )
         }
     }
 }

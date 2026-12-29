@@ -93,12 +93,21 @@ object AudioShareHelper {
                 } catch (_: IllegalArgumentException) {
                     // File is outside configured FileProvider paths: copy to cache/shared_audio safely
                     val sharedDir = File(context.cacheDir, "shared_audio").apply { mkdirs() }
-                    val ext = file.extension.ifBlank { "mp3" }
+                    val ext = file.extension
+                        .lowercase()
+                        .filter { it.isLetterOrDigit() }
+                        .take(8)
+                        .ifBlank { "mp3" }
                     val safeName = track.displayTitle
                         .replace(Regex("[^a-zA-Z0-9._ -]"), "_")
                         .trim()
+                        .take(80)
                         .ifBlank { "audio_${track.id}" }
                     val cachedCopy = File(sharedDir, "$safeName.$ext")
+                    val dirCanonical = sharedDir.canonicalPath + File.separator
+                    if (!cachedCopy.canonicalPath.startsWith(dirCanonical)) {
+                        return null
+                    }
                     file.copyTo(cachedCopy, overwrite = true)
                     FileProvider.getUriForFile(context, authority, cachedCopy)
                 }

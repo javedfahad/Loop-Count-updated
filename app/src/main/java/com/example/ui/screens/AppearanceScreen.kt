@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Flare
+import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonChecked
@@ -97,7 +98,8 @@ private fun effectModeIcon(mode: TouchEffectMode): ImageVector = when (mode) {
     TouchEffectMode.PULSE -> Icons.Default.RadioButtonChecked
     TouchEffectMode.GLOW -> Icons.Default.Flare
     TouchEffectMode.SNAP -> Icons.Default.Bolt
-    TouchEffectMode.FROST -> Icons.Default.AcUnit
+    TouchEffectMode.ICE -> Icons.Default.AcUnit
+    TouchEffectMode.FROST -> Icons.Default.Grain
     TouchEffectMode.CRACK -> Icons.Default.BrokenImage
     TouchEffectMode.STATIC -> Icons.Default.RadioButtonUnchecked
 }
@@ -125,16 +127,26 @@ fun AppearanceScreen(
     onTwinColorChanged: (TwinColorConfig) -> Unit = {},
     onClearCache: () -> Unit = {},
     currentBrandStyle: BrandStyle = BrandStyle.ENHANCED,
+    previewBrandStyle: BrandStyle = currentBrandStyle,
+    startOnLogoOpening: Boolean = false,
+    onLogoOpeningSectionClosed: () -> Unit = {},
     onBrandStyleSelected: (BrandStyle) -> Unit = {},
+    onPreviewBrandStyle: (BrandStyle) -> Unit = {},
     currentEffectMode: TouchEffectMode = TouchEffectMode.STATIC,
     onEffectModeSelected: (TouchEffectMode) -> Unit = {},
-    onReplaySplash: () -> Unit = {},
+    onReplaySplash: (BrandStyle) -> Unit = {},
     onBack: () -> Unit
 ) {
-    var activeSection by remember { mutableStateOf<AppearanceSection?>(null) }
+    var activeSection by remember {
+        mutableStateOf<AppearanceSection?>(if (startOnLogoOpening) AppearanceSection.LOGO_OPENING else null)
+    }
+    var selectedPreviewStyle by remember(previewBrandStyle) { mutableStateOf(previewBrandStyle) }
     var activeTwinSlot by remember { mutableIntStateOf(0) }
 
     BackHandler(enabled = activeSection != null) {
+        if (activeSection == AppearanceSection.LOGO_OPENING) {
+            onLogoOpeningSectionClosed()
+        }
         activeSection = null
     }
 
@@ -151,7 +163,14 @@ fun AppearanceScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = {
-                            if (activeSection != null) activeSection = null else onBack()
+                            if (activeSection != null) {
+                                if (activeSection == AppearanceSection.LOGO_OPENING) {
+                                    onLogoOpeningSectionClosed()
+                                }
+                                activeSection = null
+                            } else {
+                                onBack()
+                            }
                         },
                         modifier = Modifier
                             .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 20.dp)
@@ -545,14 +564,14 @@ fun AppearanceScreen(
                             ) {
                                 AppearanceSectionLabel(text = "LOGO & OPENING")
                                 TextButton(
-                                    onClick = onReplaySplash,
+                                    onClick = { onReplaySplash(selectedPreviewStyle) },
                                     modifier = Modifier
                                         .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 14.dp)
                                         .testTag("replay_splash_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Replay opening",
+                                        contentDescription = "Replay ${selectedPreviewStyle.displayName} opening",
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -563,14 +582,21 @@ fun AppearanceScreen(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Tap a card to choose it for Replay preview, then tap Set to apply it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 BrandStyle.entries.forEach { style ->
                                     BrandStyleCard(
                                         title = style.displayName,
                                         subtitle = style.subtitle,
-                                        isSelected = currentBrandStyle == style,
+                                        isActive = currentBrandStyle == style,
+                                        isPreviewSelected = selectedPreviewStyle == style,
                                         preview = {
                                             when (style) {
                                                 BrandStyle.ENHANCED -> EnhancedLoopifyLogo(size = 44.dp)
@@ -579,14 +605,21 @@ fun AppearanceScreen(
                                                 BrandStyle.GOLDEN_VINYL -> GoldenVinylLogo(size = 44.dp)
                                             }
                                         },
-                                        onClick = { onBrandStyleSelected(style) },
+                                        onPreviewClick = {
+                                            selectedPreviewStyle = style
+                                            onPreviewBrandStyle(style)
+                                        },
+                                        onSetClick = {
+                                            selectedPreviewStyle = style
+                                            onBrandStyleSelected(style)
+                                        },
                                         testTag = "brand_style_${style.name.lowercase()}"
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "Your home-screen app icon automatically updates to match the selected Logo & Opening style. Some launchers may take a few seconds to refresh.",
+                                text = "The new logo and opening apply right away. Your home-screen app icon updates smoothly the next time you leave the app so playback is never interrupted.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -1096,64 +1129,122 @@ private fun TwinSlotChip(
 private fun BrandStyleCard(
     title: String,
     subtitle: String,
-    isSelected: Boolean,
+    isActive: Boolean,
+    isPreviewSelected: Boolean,
     preview: @Composable () -> Unit,
-    onClick: () -> Unit,
+    onPreviewClick: () -> Unit,
+    onSetClick: () -> Unit,
     testTag: String = ""
 ) {
     val isTwin = com.example.ui.theme.LocalTwinColor.current.enabled
     val accentBrush = GlassStyle.accentBrush()
-    val cardBgBrush = if (isSelected && isTwin) GlassStyle.selectedCardBrush() else null
+    val highlighted = isActive || isPreviewSelected
+    val cardBgBrush = if (highlighted && isTwin) GlassStyle.selectedCardBrush() else null
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .bouncyGlassTouch(scaleDown = 0.93f, cornerRadius = 20.dp)
+            .bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 20.dp)
             .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onPreviewClick)
             .testTag(testTag),
         shape = RoundedCornerShape(20.dp),
-        color = if (cardBgBrush != null) Color.Transparent else GlassStyle.cardBackground(isSelected = isSelected),
+        color = if (cardBgBrush != null) Color.Transparent else GlassStyle.cardBackground(isSelected = highlighted),
         border = GlassStyle.luminousBorder(
-            width = if (isSelected) 1.6.dp else 1.dp,
-            isSelected = isSelected
+            width = if (isPreviewSelected) 1.8.dp else if (isActive) 1.4.dp else 1.dp,
+            isSelected = highlighted
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (cardBgBrush != null) Modifier.background(cardBgBrush) else Modifier)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             preview()
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isPreviewSelected && !isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "Preview",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            if (isSelected) {
-                Box(
+            Spacer(modifier = Modifier.width(8.dp))
+            if (isActive) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
                     modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(accentBrush),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accentBrush)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Selected",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Active style",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Set",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else {
+                TextButton(
+                    onClick = onSetClick,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .bouncyGlassTouch(scaleDown = 0.88f, cornerRadius = 14.dp)
+                        .testTag("${testTag}_set_button")
+                ) {
+                    Text(
+                        text = "Set",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
                     )
                 }
             }

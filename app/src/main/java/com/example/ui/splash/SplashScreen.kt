@@ -49,9 +49,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SplashScreen(
+    brandStyle: BrandStyle = LocalBrandStyle.current,
     onSplashFinished: () -> Unit
 ) {
-    when (LocalBrandStyle.current) {
+    when (brandStyle) {
         BrandStyle.CLASSIC -> {
             ClassicSplashScreen(onSplashFinished = onSplashFinished)
             return

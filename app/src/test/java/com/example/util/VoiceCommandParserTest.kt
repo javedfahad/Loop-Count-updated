@@ -305,7 +305,7 @@ class VoiceCommandParserTest {
             VoiceCommandParser.parse("change effect to forst")
         )
         assertEquals(
-            VoiceCommand.SetEffect(VoiceEffectTarget.FROST),
+            VoiceCommand.SetEffect(VoiceEffectTarget.ICE),
             VoiceCommandParser.parse("switch effect from jiggle to ice")
         )
         assertEquals(
@@ -374,6 +374,88 @@ class VoiceCommandParserTest {
         assertEquals(
             VoiceCommand.PlayFolderTrackNumber(folderQuery = "gym", trackNumber = 8),
             VoiceCommandParser.parse("play song 8 from folder gym")
+        )
+    }
+
+    @Test
+    fun `parses color theme mode twin color and song-first create folder commands`() {
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.CRIMSON),
+            VoiceCommandParser.parse("change colour to red")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.OCEAN),
+            VoiceCommandParser.parse("change color from purple to ocean blue")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.OCEAN),
+            VoiceCommandParser.parse("set theme color to blue")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.BLUE),
+            VoiceCommandParser.parse("change color to cyan")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.ELECTRIC_BLUE),
+            VoiceCommandParser.parse("change colour to electric blue")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.PURPLE),
+            VoiceCommandParser.parse("change theme to purple")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.NONE),
+            VoiceCommandParser.parse("reset color to default")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeColor(VoiceColorTarget.NONE),
+            VoiceCommandParser.parse("no color")
+        )
+
+        assertEquals(
+            VoiceCommand.SetThemeMode(VoiceThemeModeTarget.DARK),
+            VoiceCommandParser.parse("dark mode")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeMode(VoiceThemeModeTarget.LIGHT),
+            VoiceCommandParser.parse("switch theme to light")
+        )
+        assertEquals(
+            VoiceCommand.SetThemeMode(VoiceThemeModeTarget.SYSTEM),
+            VoiceCommandParser.parse("system theme")
+        )
+
+        assertEquals(
+            VoiceCommand.SetTwinColor(VoiceColorTarget.PURPLE, VoiceColorTarget.BLUE),
+            VoiceCommandParser.parse("twin color purple and cyan")
+        )
+        assertEquals(
+            VoiceCommand.SetTwinColor(VoiceColorTarget.CRIMSON, VoiceColorTarget.ELECTRIC_BLUE),
+            VoiceCommandParser.parse("dual colour red and electric blue")
+        )
+        assertEquals(
+            VoiceCommand.DisableTwinColor,
+            VoiceCommandParser.parse("turn off twin color")
+        )
+        assertEquals(
+            VoiceCommand.SwapTwinColors,
+            VoiceCommandParser.parse("swap colors")
+        )
+
+        // Ensure song titles containing color words stay PlayTrack
+        assertEquals(
+            VoiceCommand.PlayTrack(query = "blue", repeatCount = null, stopAfterFinish = false),
+            VoiceCommandParser.parse("play blue")
+        )
+
+        // Song-first create folder phrasing
+        assertEquals(
+            VoiceCommand.CreateFolder(folderName = "study", trackQuery = "xyz"),
+            VoiceCommandParser.parse("put that xyz song and create folder study")
+        )
+        assertEquals(
+            VoiceCommand.CreateFolder(folderName = "favorites", trackQuery = "baqra"),
+            VoiceCommandParser.parse("put baqra and make new folder favorites")
         )
     }
 }

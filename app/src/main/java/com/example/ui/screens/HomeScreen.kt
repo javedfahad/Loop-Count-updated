@@ -1,13 +1,10 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.widget.Toast
-import androidx.core.app.ActivityCompat
 import android.app.Activity
+import java.util.Locale
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,6 +112,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
@@ -132,7 +130,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.example.model.AudioTrack
 import com.example.model.UserFolder
 import com.example.playback.AudioPlayerManager
@@ -147,6 +144,7 @@ import com.example.ui.components.TrackItemCard
 import com.example.ui.dialogs.FolderOptionsDialog
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.dialogs.DualListenLaunchAction
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
@@ -155,12 +153,16 @@ import com.example.ui.dialogs.VoiceListenDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.LocalTouchEffect
+import com.example.ui.theme.ThemeAccent
+import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.TouchEffectMode
+import com.example.ui.theme.TwinColorConfig
 import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
 import com.example.ui.theme.rubberCardJiggle
 import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
+import com.example.util.VoiceColorTarget
 import com.example.util.VoiceCommand
 import com.example.util.VoiceCommandParser
 import com.example.util.VoiceDualListenAction
@@ -169,6 +171,7 @@ import com.example.util.VoicePlaybackAction
 import com.example.util.VoiceSegment
 import com.example.util.VoiceSegmentType
 import com.example.util.VoiceSortField
+import com.example.util.VoiceThemeModeTarget
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
 
@@ -210,6 +213,10 @@ fun HomeScreen(
     onCreateFolderWithTrack: (String, AudioTrack) -> Unit = { _, _ -> },
     onCreateFolderWithMultipleTracks: ((String, List<AudioTrack>) -> Unit)? = null,
     onSetEffectMode: (TouchEffectMode) -> Unit = {},
+    currentTwinColor: TwinColorConfig = TwinColorConfig(),
+    onSetAccentColor: (ThemeAccent) -> Unit = {},
+    onSetThemeMode: (ThemeMode) -> Unit = {},
+    onSetTwinColor: (TwinColorConfig) -> Unit = {},
     onOpenDualListen: (DualListenLaunchAction?) -> Unit = {},
     onReorderFolderTracks: (UserFolder, List<AudioTrack>) -> Unit = { _, _ -> }
 ) {
@@ -238,6 +245,7 @@ fun HomeScreen(
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var voiceDialogMessage by remember { mutableStateOf<String?>(null) }
     var wasPlayingBeforeVoice by remember { mutableStateOf(false) }
     var pendingFolderLoop by remember { mutableStateOf<VoiceFolderLoopRequest?>(null) }
 
@@ -245,65 +253,40 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    fun openVoiceDialog() {
-        // Pause active playback so the microphone hears the user instead of music
-        if (playbackState.isPlaying) {
-            wasPlayingBeforeVoice = true
-            playerManager.pause()
-        } else {
-            wasPlayingBeforeVoice = false
-        }
-        showVoiceDialog = true
+    fun VoiceColorTarget.toThemeAccent(): ThemeAccent = when (this) {
+        VoiceColorTarget.PURPLE -> ThemeAccent.PURPLE
+        VoiceColorTarget.BLUE -> ThemeAccent.BLUE
+        VoiceColorTarget.GREEN -> ThemeAccent.GREEN
+        VoiceColorTarget.ROSE -> ThemeAccent.ROSE
+        VoiceColorTarget.OCEAN -> ThemeAccent.OCEAN
+        VoiceColorTarget.INDIGO -> ThemeAccent.INDIGO
+        VoiceColorTarget.MAGENTA -> ThemeAccent.MAGENTA
+        VoiceColorTarget.CORAL -> ThemeAccent.CORAL
+        VoiceColorTarget.AMBER -> ThemeAccent.AMBER
+        VoiceColorTarget.TEAL -> ThemeAccent.TEAL
+        VoiceColorTarget.CRIMSON -> ThemeAccent.CRIMSON
+        VoiceColorTarget.SLATE -> ThemeAccent.SLATE
+        VoiceColorTarget.NEON_LIME -> ThemeAccent.NEON_LIME
+        VoiceColorTarget.NEON_PINK -> ThemeAccent.NEON_PINK
+        VoiceColorTarget.ELECTRIC_BLUE -> ThemeAccent.ELECTRIC_BLUE
+        VoiceColorTarget.CYBER_PURPLE -> ThemeAccent.CYBER_PURPLE
+        VoiceColorTarget.NEON_YELLOW -> ThemeAccent.NEON_YELLOW
+        VoiceColorTarget.AQUA_MINT -> ThemeAccent.AQUA_MINT
+        VoiceColorTarget.SOLAR_FLARE -> ThemeAccent.SOLAR_FLARE
+        VoiceColorTarget.LAVENDER -> ThemeAccent.LAVENDER
+        VoiceColorTarget.NONE -> ThemeAccent.NONE
     }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            openVoiceDialog()
-        } else {
-            val activity = context as? Activity
-            val permanentlyDenied = activity != null &&
-                !ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    Manifest.permission.RECORD_AUDIO
-                )
-            if (permanentlyDenied) {
-                Toast.makeText(
-                    context,
-                    "Enable Microphone in App Settings for voice commands",
-                    Toast.LENGTH_LONG
-                ).show()
-                runCatching {
-                    val intent = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", context.packageName, null)
-                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                    context.startActivity(intent)
-                }
-            } else {
-                Toast.makeText(
-                    context,
-                    "Allow microphone access to use voice commands",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
-
-    fun triggerVoiceInput() {
-        keyboardController?.hide()
-        focusManager.clearFocus(force = true)
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            openVoiceDialog()
-        } else {
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
+    fun changesPlaybackOrNav(cmd: VoiceCommand): Boolean =
+        cmd is VoiceCommand.Playback ||
+            cmd is VoiceCommand.PlayTrack ||
+            cmd is VoiceCommand.ResumeTrack ||
+            cmd is VoiceCommand.SeekCurrent ||
+            cmd is VoiceCommand.PlaySegmentCurrent ||
+            cmd is VoiceCommand.RepeatCurrent ||
+            cmd is VoiceCommand.FolderCommand ||
+            cmd is VoiceCommand.PlayFolderTrackNumber ||
+            cmd is VoiceCommand.DualListen
 
     fun handleVoiceTranscript(rawTranscript: String) {
         val showToast: (String) -> Unit = { msg ->
@@ -582,12 +565,51 @@ fun HomeScreen(
                     VoiceEffectTarget.PULSE -> TouchEffectMode.PULSE
                     VoiceEffectTarget.GLOW -> TouchEffectMode.GLOW
                     VoiceEffectTarget.SNAP -> TouchEffectMode.SNAP
+                    VoiceEffectTarget.ICE -> TouchEffectMode.ICE
                     VoiceEffectTarget.FROST -> TouchEffectMode.FROST
                     VoiceEffectTarget.CRACK -> TouchEffectMode.CRACK
                     VoiceEffectTarget.STATIC -> TouchEffectMode.STATIC
                 }
                 onSetEffectMode(targetMode)
                 showToast("Effect changed to ${targetMode.displayName}")
+            }
+            is VoiceCommand.SetThemeColor -> {
+                val accent = cmd.color.toThemeAccent()
+                onSetAccentColor(accent)
+                val label = if (accent == ThemeAccent.NONE) "Default (None)" else accent.displayName
+                showToast("Color changed to $label")
+            }
+            is VoiceCommand.SetThemeMode -> {
+                val mode = when (cmd.mode) {
+                    VoiceThemeModeTarget.SYSTEM -> ThemeMode.SYSTEM
+                    VoiceThemeModeTarget.LIGHT -> ThemeMode.LIGHT
+                    VoiceThemeModeTarget.DARK -> ThemeMode.DARK
+                }
+                onSetThemeMode(mode)
+                showToast("Theme set to ${mode.displayName}")
+            }
+            is VoiceCommand.SetTwinColor -> {
+                val first = cmd.first.toThemeAccent().takeUnless { it == ThemeAccent.NONE } ?: ThemeAccent.PURPLE
+                val second = cmd.second.toThemeAccent().takeUnless { it == ThemeAccent.NONE } ?: ThemeAccent.ELECTRIC_BLUE
+                onSetTwinColor(TwinColorConfig(enabled = true, firstColor = first, secondColor = second))
+                showToast("Twin color set to ${first.displayName} & ${second.displayName}")
+            }
+            is VoiceCommand.DisableTwinColor -> {
+                onSetTwinColor(currentTwinColor.copy(enabled = false))
+                showToast("Twin color turned off")
+            }
+            is VoiceCommand.SwapTwinColors -> {
+                if (currentTwinColor.enabled) {
+                    onSetTwinColor(
+                        currentTwinColor.copy(
+                            firstColor = currentTwinColor.secondColor,
+                            secondColor = currentTwinColor.firstColor
+                        )
+                    )
+                    showToast("Twin colors swapped")
+                } else {
+                    showToast("Twin color is currently off")
+                }
             }
             is VoiceCommand.DualListen -> {
                 val launchAction = when (cmd.action) {
@@ -783,6 +805,63 @@ fun HomeScreen(
                 showToast("Searching \"$query\"")
             }
         }
+    }
+
+    val googleVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        val shouldResume = wasPlayingBeforeVoice
+        wasPlayingBeforeVoice = false
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val candidates = activityResult.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            // Pick the first candidate that matches a structured command; otherwise top result
+            val chosen = candidates.firstOrNull { VoiceCommandParser.parse(it) !is VoiceCommand.Search }
+                ?: candidates.firstOrNull()
+            if (!chosen.isNullOrEmpty()) {
+                val parsed = VoiceCommandParser.parse(chosen)
+                handleVoiceTranscript(chosen)
+                if (shouldResume && !changesPlaybackOrNav(parsed)) {
+                    playerManager.play()
+                }
+                return@rememberLauncherForActivityResult
+            }
+        }
+        if (shouldResume) {
+            playerManager.play()
+        }
+    }
+
+    fun launchGoogleVoicePopup() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a Tuny Music command...")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        runCatching {
+            googleVoiceLauncher.launch(intent)
+        }.onFailure {
+            voiceDialogMessage = "Google voice popup isn't available on this device. Type a command or use your keyboard's mic."
+            showVoiceDialog = true
+        }
+    }
+
+    fun triggerVoiceInput() {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        // Pause active playback so Google's mic hears the user clearly
+        if (playbackState.isPlaying) {
+            wasPlayingBeforeVoice = true
+            playerManager.pause()
+        } else {
+            wasPlayingBeforeVoice = false
+        }
+        voiceDialogMessage = null
+        launchGoogleVoicePopup()
     }
 
     LaunchedEffect(selectedTab) {
@@ -1268,22 +1347,19 @@ fun HomeScreen(
 
     if (showVoiceDialog) {
         VoiceListenDialog(
+            initialMessage = voiceDialogMessage,
+            showVoicePopupButton = voiceDialogMessage == null,
+            onLaunchVoicePopup = {
+                showVoiceDialog = false
+                launchGoogleVoicePopup()
+            },
             onResult = { transcript ->
                 val shouldResumeAfter = wasPlayingBeforeVoice
                 wasPlayingBeforeVoice = false
                 showVoiceDialog = false
                 val parsed = VoiceCommandParser.parse(transcript)
-                val changesPlaybackOrNav = parsed is VoiceCommand.Playback ||
-                    parsed is VoiceCommand.PlayTrack ||
-                    parsed is VoiceCommand.ResumeTrack ||
-                    parsed is VoiceCommand.SeekCurrent ||
-                    parsed is VoiceCommand.PlaySegmentCurrent ||
-                    parsed is VoiceCommand.RepeatCurrent ||
-                    parsed is VoiceCommand.FolderCommand ||
-                    parsed is VoiceCommand.PlayFolderTrackNumber ||
-                    parsed is VoiceCommand.DualListen
                 handleVoiceTranscript(transcript)
-                if (shouldResumeAfter && !changesPlaybackOrNav) {
+                if (shouldResumeAfter && !changesPlaybackOrNav(parsed)) {
                     playerManager.play()
                 }
             },
@@ -1568,17 +1644,18 @@ fun HomeScreen(
                 else -> 1
             }
 
+            val slidePrimary = MaterialTheme.colorScheme.primary
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
-                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                    .coerceIn(-1f, 1f)
-                val absOffset = kotlin.math.abs(pageOffset)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .coerceIn(-1f, 1f)
+                            val absOffset = kotlin.math.abs(pageOffset)
                             when (effectMode) {
                                 TouchEffectMode.JIGGLE -> {
                                     scaleX = 1f - (0.045f * absOffset)
@@ -1587,7 +1664,7 @@ fun HomeScreen(
                                     alpha = 1f - (0.20f * absOffset)
                                 }
                                 TouchEffectMode.PULSE -> {
-                                    val s = 1f - (0.035f * absOffset)
+                                    val s = 1f - (0.04f * absOffset)
                                     scaleX = s
                                     scaleY = s
                                     rotationZ = 0f
@@ -1597,26 +1674,34 @@ fun HomeScreen(
                                     scaleX = 1f
                                     scaleY = 1f
                                     rotationZ = 0f
-                                    alpha = 1f - (0.38f * absOffset)
+                                    alpha = 1f - (0.34f * absOffset)
                                 }
                                 TouchEffectMode.SNAP -> {
-                                    scaleX = 1f - (0.02f * absOffset)
-                                    scaleY = 1f - (0.02f * absOffset)
+                                    scaleX = 1f - (0.022f * absOffset)
+                                    scaleY = 1f - (0.022f * absOffset)
                                     rotationZ = 0f
                                     alpha = 1f - (0.14f * absOffset)
                                 }
+                                TouchEffectMode.ICE -> {
+                                    // Crisp rigid glacier slide
+                                    scaleX = 1f - (0.032f * absOffset)
+                                    scaleY = 1f - (0.018f * absOffset)
+                                    rotationZ = pageOffset * 0.65f
+                                    alpha = 1f - (0.24f * absOffset)
+                                }
                                 TouchEffectMode.FROST -> {
-                                    val s = 1f - (0.025f * absOffset)
+                                    // Soft billowing drift
+                                    val s = 1f - (0.020f * absOffset)
                                     scaleX = s
                                     scaleY = s
                                     rotationZ = 0f
-                                    alpha = 1f - (0.28f * absOffset)
+                                    alpha = 1f - (0.30f * absOffset)
                                 }
                                 TouchEffectMode.CRACK -> {
-                                    val s = 1f - (0.04f * absOffset)
+                                    val s = 1f - (0.042f * absOffset)
                                     scaleX = s
                                     scaleY = s
-                                    rotationZ = pageOffset * 0.9f
+                                    rotationZ = pageOffset * 1.15f
                                     alpha = 1f - (0.18f * absOffset)
                                 }
                                 TouchEffectMode.STATIC -> {
@@ -1625,6 +1710,90 @@ fun HomeScreen(
                                     rotationZ = 0f
                                     alpha = 1f
                                 }
+                            }
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            if (effectMode == TouchEffectMode.STATIC) return@drawWithContent
+                            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .coerceIn(-1f, 1f)
+                            val absOffset = kotlin.math.abs(pageOffset)
+                            if (absOffset <= 0.01f) return@drawWithContent
+                            val edgeBand = kotlin.math.sin(absOffset * Math.PI).toFloat()
+                            if (edgeBand <= 0.01f) return@drawWithContent
+                            val edgeW = size.width * 0.14f
+                            val isLeftEdge = pageOffset < 0f
+                            val startX = if (isLeftEdge) 0f else size.width
+                            val endX = if (isLeftEdge) edgeW else size.width - edgeW
+                            when (effectMode) {
+                                TouchEffectMode.FROST -> {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color(0xFF69CEFF).copy(alpha = 0.28f * edgeBand),
+                                                Color(0xFFFFFFFF).copy(alpha = 0.14f * edgeBand),
+                                                Color.Transparent
+                                            ),
+                                            startX = startX,
+                                            endX = endX
+                                        )
+                                    )
+                                }
+                                TouchEffectMode.ICE -> {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color(0xFFD5F3FF).copy(alpha = 0.26f * edgeBand),
+                                                Color(0xFF8CD9F5).copy(alpha = 0.12f * edgeBand),
+                                                Color.Transparent
+                                            ),
+                                            startX = startX,
+                                            endX = endX
+                                        )
+                                    )
+                                }
+                                TouchEffectMode.GLOW -> {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                slidePrimary.copy(alpha = 0.26f * edgeBand),
+                                                Color.White.copy(alpha = 0.16f * edgeBand),
+                                                Color.Transparent
+                                            ),
+                                            startX = startX,
+                                            endX = endX
+                                        )
+                                    )
+                                }
+                                TouchEffectMode.PULSE -> {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                slidePrimary.copy(alpha = 0.20f * edgeBand),
+                                                Color.Transparent
+                                            ),
+                                            startX = startX,
+                                            endX = endX
+                                        )
+                                    )
+                                }
+                                TouchEffectMode.CRACK -> {
+                                    val lineX = if (isLeftEdge) 1.5.dp.toPx() else size.width - 1.5.dp.toPx()
+                                    drawLine(
+                                        color = Color.White.copy(alpha = 0.55f * edgeBand),
+                                        start = androidx.compose.ui.geometry.Offset(lineX, 0f),
+                                        end = androidx.compose.ui.geometry.Offset(lineX, size.height),
+                                        strokeWidth = 2.dp.toPx()
+                                    )
+                                }
+                                TouchEffectMode.SNAP -> {
+                                    drawRect(
+                                        color = Color.White.copy(alpha = 0.08f * edgeBand),
+                                        style = Stroke(width = 2.dp.toPx())
+                                    )
+                                }
+                                TouchEffectMode.JIGGLE -> Unit
+                                TouchEffectMode.STATIC -> Unit
                             }
                         }
                 ) {

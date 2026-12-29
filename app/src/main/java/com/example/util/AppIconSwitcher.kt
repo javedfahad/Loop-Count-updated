@@ -17,6 +17,27 @@ object AppIconSwitcher {
         BrandStyle.GOLDEN_VINYL to "com.example.MainActivityGold"
     )
 
+    @Volatile
+    private var pendingStyle: BrandStyle? = null
+
+    /**
+     * Marks a new launcher icon style to be applied silently once the user leaves the app.
+     * Changing `<activity-alias>` while in the foreground causes Android to close/restart the app
+     * on many devices even when DONT_KILL_APP is passed.
+     */
+    fun scheduleBrandIcon(style: BrandStyle) {
+        pendingStyle = style
+    }
+
+    /**
+     * Applies any pending launcher icon update (called from Activity.onStop when not rotating).
+     */
+    fun applyPendingIcon(context: Context, fallbackStyle: BrandStyle) {
+        val target = pendingStyle ?: fallbackStyle
+        pendingStyle = null
+        applyBrandIcon(context, target)
+    }
+
     fun applyBrandIcon(context: Context, style: BrandStyle) {
         val pm = context.packageManager
         val pkg = context.packageName

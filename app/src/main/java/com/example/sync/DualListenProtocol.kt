@@ -430,12 +430,13 @@ object QrPairingCodec {
     private const val PREFIX = "TUNYDL:"
     private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private const val QR_AUTH_MARKER = "QR:"
+    private val secureRandom = java.security.SecureRandom()
 
     fun generateSessionCode(length: Int = 5): String {
         val safeLen = length.coerceIn(4, 8)
         return buildString(safeLen) {
             repeat(safeLen) {
-                val idx = (Math.random() * CODE_ALPHABET.length).toInt().coerceIn(0, CODE_ALPHABET.lastIndex)
+                val idx = secureRandom.nextInt(CODE_ALPHABET.length)
                 append(CODE_ALPHABET[idx])
             }
         }

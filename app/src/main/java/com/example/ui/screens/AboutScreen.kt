@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -320,11 +321,20 @@ fun AboutScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Feature 13: Theme Customization & Privacy
+            // Feature 13: Custom Appearance
             FeatureCard(
                 icon = Icons.Default.Palette,
-                title = "13. Theme Styles & Offline Privacy",
-                description = "Customize dark, light, or OLED true black modes with vivid accents. Tuny Music operates completely offline without data collection or tracking."
+                title = "13. Custom Appearance",
+                description = "Customize how Tuny Music looks and feels however you like — tailor the experience to match your personal style and preference."
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Feature 14: Voice Commands (Mic)
+            FeatureCard(
+                icon = Icons.Default.Mic,
+                title = "14. Voice Commands (Mic)",
+                description = "Control Tuny Music hands-free with your voice. It is completely built without recording or storing anything — our motto is privacy first and foremost, and nothing comes second."
             )
 
             Spacer(modifier = Modifier.height(24.dp))

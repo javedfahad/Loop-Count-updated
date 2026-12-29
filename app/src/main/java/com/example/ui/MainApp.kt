@@ -80,6 +80,9 @@ fun MainApp(
     var dualListenLaunchAction by remember { mutableStateOf<DualListenLaunchAction?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var brandStyle by remember { mutableStateOf(BrandPreferences.load(context)) }
+    var previewSplashBrandStyle by remember { mutableStateOf<com.example.ui.components.BrandStyle?>(null) }
+    var returnToAppearanceAfterSplash by remember { mutableStateOf(false) }
+    var startOnLogoOpening by remember { mutableStateOf(false) }
     var touchEffectMode by remember {
         mutableStateOf(
             EffectPreferences.load(context).also { TouchEffectState.currentMode = it }
@@ -131,10 +134,10 @@ fun MainApp(
     }
 
     LaunchedEffect(Unit) {
-        com.example.util.AppIconSwitcher.applyBrandIcon(context, brandStyle)
+        com.example.util.AppIconSwitcher.scheduleBrandIcon(brandStyle)
     }
 
-    LaunchedEffect(currentScreen) {
+    LaunchedEffect(currentScreen, touchEffectMode) {
         com.example.ui.theme.ActiveTouchEffectTracker.clear()
     }
 
@@ -165,9 +168,24 @@ fun MainApp(
         ) { screen ->
             when (screen) {
                 Screen.SPLASH -> {
+                    if (returnToAppearanceAfterSplash) {
+                        BackHandler {
+                            returnToAppearanceAfterSplash = false
+                            startOnLogoOpening = true
+                            currentScreen = Screen.APPEARANCE
+                        }
+                    }
                     SplashScreen(
+                        brandStyle = previewSplashBrandStyle ?: brandStyle,
                         onSplashFinished = {
-                            currentScreen = Screen.HOME
+                            if (returnToAppearanceAfterSplash) {
+                                returnToAppearanceAfterSplash = false
+                                startOnLogoOpening = true
+                                currentScreen = Screen.APPEARANCE
+                            } else {
+                                previewSplashBrandStyle = null
+                                currentScreen = Screen.HOME
+                            }
                         }
                     )
                 }
@@ -245,6 +263,17 @@ fun MainApp(
                                 touchEffectMode = selected
                                 EffectPreferences.save(context, selected)
                             },
+                            currentTwinColor = twinColor,
+                            onSetAccentColor = { selected ->
+                                if (twinColor.enabled) {
+                                    onTwinColorChanged(twinColor.copy(enabled = false))
+                                }
+                                viewModel.setAccentColor(selected)
+                            },
+                            onSetThemeMode = { mode ->
+                                viewModel.setThemeMode(mode)
+                            },
+                            onSetTwinColor = onTwinColorChanged,
                             onOpenDualListen = { action ->
                                 dualListenLaunchAction = action
                                 showDualListenSheet = true
@@ -368,6 +397,8 @@ fun MainApp(
 
                 Screen.APPEARANCE -> {
                     BackHandler {
+                        previewSplashBrandStyle = null
+                        startOnLogoOpening = false
                         currentScreen = Screen.HOME
                     }
                     AppearanceScreen(
@@ -384,18 +415,39 @@ fun MainApp(
                         onTwinColorChanged = onTwinColorChanged,
                         onClearCache = { viewModel.clearAppCache() },
                         currentBrandStyle = brandStyle,
+                        previewBrandStyle = previewSplashBrandStyle ?: brandStyle,
+                        startOnLogoOpening = startOnLogoOpening,
+                        onLogoOpeningSectionClosed = { startOnLogoOpening = false },
                         onBrandStyleSelected = { selected ->
                             brandStyle = selected
+                            previewSplashBrandStyle = selected
                             BrandPreferences.save(context, selected)
-                            com.example.util.AppIconSwitcher.applyBrandIcon(context, selected)
+                            com.example.util.AppIconSwitcher.scheduleBrandIcon(selected)
+                            Toast.makeText(
+                                context,
+                                "${selected.displayName} set • App icon updates when you leave",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onPreviewBrandStyle = { selected ->
+                            previewSplashBrandStyle = selected
                         },
                         currentEffectMode = touchEffectMode,
                         onEffectModeSelected = { selected ->
                             touchEffectMode = selected
                             EffectPreferences.save(context, selected)
                         },
-                        onReplaySplash = { currentScreen = Screen.SPLASH },
-                        onBack = { currentScreen = Screen.HOME }
+                        onReplaySplash = { styleToPreview ->
+                            previewSplashBrandStyle = styleToPreview
+                            returnToAppearanceAfterSplash = true
+                            startOnLogoOpening = true
+                            currentScreen = Screen.SPLASH
+                        },
+                        onBack = {
+                            previewSplashBrandStyle = null
+                            startOnLogoOpening = false
+                            currentScreen = Screen.HOME
+                        }
                     )
                 }
 

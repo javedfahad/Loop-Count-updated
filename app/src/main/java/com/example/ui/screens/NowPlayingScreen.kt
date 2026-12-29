@@ -615,7 +615,7 @@ private fun AlbumArtCard(
 ) {
     val context = LocalContext.current
     val cornerRadius = (28.dp * scale).coerceIn(22.dp, 32.dp)
-    val isJiggle = LocalTouchEffect.current == TouchEffectMode.JIGGLE
+    val effectMode = LocalTouchEffect.current
 
     val imageUri = remember(track?.id, track?.albumId) { track?.albumArtUri }
     var isUriImageLoaded by remember(track?.uri, imageUri) { mutableStateOf(false) }
@@ -635,26 +635,59 @@ private fun AlbumArtCard(
 
     val hasArtwork = isUriImageLoaded || isEmbeddedLoaded
 
+    val pausedScale = when (effectMode) {
+        TouchEffectMode.STATIC -> 1.0f
+        TouchEffectMode.GLOW -> 0.985f
+        TouchEffectMode.FROST, TouchEffectMode.ICE -> 0.965f
+        TouchEffectMode.SNAP -> 0.955f
+        TouchEffectMode.CRACK -> 0.945f
+        TouchEffectMode.PULSE, TouchEffectMode.JIGGLE -> 0.95f
+    }
+    val playingScaleSpec = when (effectMode) {
+        TouchEffectMode.JIGGLE -> spring<Float>(dampingRatio = 0.42f, stiffness = 300f)
+        TouchEffectMode.PULSE -> spring<Float>(dampingRatio = 0.58f, stiffness = 240f)
+        TouchEffectMode.SNAP -> spring<Float>(dampingRatio = 0.52f, stiffness = 780f)
+        TouchEffectMode.ICE -> spring<Float>(dampingRatio = 0.72f, stiffness = 340f)
+        TouchEffectMode.FROST -> spring<Float>(dampingRatio = 0.84f, stiffness = 220f)
+        TouchEffectMode.CRACK -> spring<Float>(dampingRatio = 0.46f, stiffness = 680f)
+        TouchEffectMode.GLOW, TouchEffectMode.STATIC -> spring<Float>(dampingRatio = 0.88f, stiffness = 260f)
+    }
+
     val playingScale by animateFloatAsState(
-        targetValue = if (!isJiggle || isPlaying) 1.0f else 0.95f,
-        animationSpec = spring(
-            dampingRatio = 0.45f,
-            stiffness = 300f
-        ),
+        targetValue = if (isPlaying) 1.0f else pausedScale,
+        animationSpec = playingScaleSpec,
         label = "art_playing_bounce"
     )
 
+    val ringTarget = when (effectMode) {
+        TouchEffectMode.PULSE -> 1.08f
+        TouchEffectMode.JIGGLE -> 1.06f
+        TouchEffectMode.GLOW -> 1.045f
+        TouchEffectMode.FROST -> 1.04f
+        TouchEffectMode.ICE -> 1.03f
+        TouchEffectMode.SNAP -> 1.035f
+        TouchEffectMode.CRACK -> 1.025f
+        TouchEffectMode.STATIC -> 1.0f
+    }
+    val ringDurationMs = when (effectMode) {
+        TouchEffectMode.PULSE -> 1900
+        TouchEffectMode.SNAP -> 1500
+        TouchEffectMode.FROST -> 2800
+        TouchEffectMode.ICE -> 2600
+        TouchEffectMode.GLOW -> 2400
+        else -> 2200
+    }
     val infiniteTransition = rememberInfiniteTransition(label = "art_ring_pulse")
     val ringPulse by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
+        initialValue = if (effectMode == TouchEffectMode.STATIC) 1f else 0.95f,
+        targetValue = ringTarget,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = ringDurationMs, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "ring_scale"
     )
-    val activeRingPulse = if (isPlaying && isJiggle) ringPulse else 1f
+    val activeRingPulse = if (isPlaying && effectMode.isAnimated) ringPulse else 1f
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary

@@ -83,10 +83,13 @@ class PersistentStorageManager(private val context: Context) {
                         for (j in 0 until tracksArray.length()) {
                             val trackObj = tracksArray.getJSONObject(j)
                             val uriStr = trackObj.getString("uri")
+                            val parsedUri = Uri.parse(uriStr)
+                            val scheme = parsedUri.scheme?.lowercase()
+                            if (scheme != "content" && scheme != "file") continue
                             tracksList.add(
                                 AudioTrack(
                                     id = trackObj.optLong("id", 0L),
-                                    uri = Uri.parse(uriStr),
+                                    uri = parsedUri,
                                     title = trackObj.optString("title", "Audio Track"),
                                     artist = trackObj.optString("artist", "Unknown Artist"),
                                     album = trackObj.optString("album", ""),

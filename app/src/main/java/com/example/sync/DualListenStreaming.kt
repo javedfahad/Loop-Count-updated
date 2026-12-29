@@ -57,7 +57,7 @@ object AudioChunkCodec {
 
     const val HEADER_SIZE: Int = 34
     const val MAX_DATA_BYTES: Int = 22_000 // safely below Nearby's 32,768-byte BYTES limit
-    const val MAX_TRACK_SIZE_BYTES: Long = 200L * 1024L * 1024L // 200 MB cap
+    const val MAX_TRACK_SIZE_BYTES: Long = 2L * 1024L * 1024L * 1024L // 2 GB cap (supports multi-hour audiobooks)
 
     fun isAudioChunkPacket(bytes: ByteArray): Boolean {
         return bytes.size >= HEADER_SIZE &&
@@ -317,7 +317,7 @@ class SegmentStreamPlanner(
     companion object {
         const val SEGMENT_DURATION_SECONDS = 5L
         const val MIN_SEGMENT_BYTES = 64L * 1024L      // 64 KB floor (ensures MP3/M4A header fits in chunk 0)
-        const val MAX_SEGMENT_BYTES = 512L * 1024L     // 512 KB ceiling (snappy start even on big FLACs)
+        const val MAX_SEGMENT_BYTES = 256L * 1024L     // 256 KB ceiling (snappy start even on big FLACs & audiobooks)
         const val DEFAULT_SEGMENT_BYTES = 128L * 1024L // safe fallback when duration is unknown
         const val BACKGROUND_FRAME_PACE_MS = 8L        // lets instant PLAY/PAUSE/TRACK jump right through
 

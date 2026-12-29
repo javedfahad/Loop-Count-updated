@@ -1,10 +1,10 @@
 {
-  "versionCode": 10,
-  "versionName": "1.9",
-  "releaseDate": "28/12/26",
+  "versionCode": 11,
+  "versionName": "2.0",
+  "releaseDate": "29/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18710623,
-  "sizeLabel": "17.8 MB",
-  "sha256": "b3e7df33b7366ae609ac25f759017d56c8c5e846ca460a58de132dff2b2505ff",
-  "changelog": "• Rebuilt Voice Commands (Beta) mic engine for real Android phones: multi-engine fallback (default, system speech service & Android 12+ offline on-device mic), clean recognizer reuse, proper calling-package setup & App Settings redirect if permanently denied\n• Live audio-level meter bars while listening, editable command box so partial words are never lost, and a one-tap System Mic fallback button\n• Music automatically pauses while listening and smoothly resumes if you cancel or run a non-playback command\n• Includes persistent Frost & Crack glass touch effects, Aurora Equalizer & Golden Vinyl logos + matching home-screen app icons, purple & blue orbiting About/Support halos, and full foldable/tablet/split-screen responsiveness"
+  "sizeBytes": 18726783,
+  "sizeLabel": "17.9 MB",
+  "sha256": "d5781390ec94b6a88671ab3e05fc9a93eb3dc8486e72f67fcd49cf69065bc2aa",
+  "changelog": "• Dual Listen streaming upgrade: supports up to 2 GB audio (4-hour+ audiobooks), starts streaming packets immediately without copying the whole file first, and clears the song & mini player cleanly when host or joiner leaves\n• Full security & device hardening: disabled unencrypted traffic and device backups, restricted file-sharing paths, required verified checksums & matching app signatures for updates, and added memory/storage safeguards for lower-power phones\n• Custom Appearance preview/set flow (icon applies smoothly when leaving the app so it never closes while picking) and privacy-first Voice Commands (zero audio recording)\n• Stress-tested for both low-power and flagship phones across 44 automated tests"
 }

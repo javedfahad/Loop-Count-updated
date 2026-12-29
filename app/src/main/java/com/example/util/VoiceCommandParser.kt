@@ -65,6 +65,19 @@ sealed class VoiceCommand {
 
     data class SetEffect(val mode: VoiceEffectTarget) : VoiceCommand()
 
+    data class SetThemeColor(val color: VoiceColorTarget) : VoiceCommand()
+
+    data class SetThemeMode(val mode: VoiceThemeModeTarget) : VoiceCommand()
+
+    data class SetTwinColor(
+        val first: VoiceColorTarget,
+        val second: VoiceColorTarget
+    ) : VoiceCommand()
+
+    data object DisableTwinColor : VoiceCommand()
+
+    data object SwapTwinColors : VoiceCommand()
+
     data class DualListen(val action: VoiceDualListenAction) : VoiceCommand()
 
     data class SortCommand(

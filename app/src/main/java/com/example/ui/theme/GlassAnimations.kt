@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,7 +54,8 @@ fun CoroutineScope.runAfterJiggle(
         TouchEffectMode.SNAP -> minOf(delayMs, 95L)
         TouchEffectMode.GLOW -> minOf(delayMs, 110L)
         TouchEffectMode.PULSE -> minOf(delayMs, 155L)
-        TouchEffectMode.FROST -> minOf(delayMs, 210L)
+        TouchEffectMode.ICE -> minOf(delayMs, 210L)
+        TouchEffectMode.FROST -> minOf(delayMs, 220L)
         TouchEffectMode.CRACK -> minOf(delayMs, 230L)
         TouchEffectMode.JIGGLE -> delayMs
     }
@@ -78,7 +80,10 @@ fun CoroutineScope.runAfterJiggle(
 fun Modifier.bouncyGlassTouch(
     scaleDown: Float = 0.92f,
     cornerRadius: Dp = 22.dp,
-    enableGlassFlash: Boolean = true
+    enableGlassFlash: Boolean = true,
+    effectGroup: String = ActiveTouchEffectTracker.GROUP_DEFAULT,
+    effectToken: Any? = null,
+    activateOnDown: Boolean = true
 ): Modifier = composed {
     val effectMode = LocalTouchEffect.current
     if (effectMode == TouchEffectMode.STATIC) return@composed this
@@ -89,30 +94,90 @@ fun Modifier.bouncyGlassTouch(
     val glowAnim = remember { Animatable(0f) }
     val sweepAnim = remember { Animatable(0f) }
     val ringProgress = remember { Animatable(0f) }
+    val frostShimmer = remember { Animatable(0f) }
     var tapParity by remember { mutableIntStateOf(0) }
     var lastTapOffset by remember { mutableStateOf(Offset.Unspecified) }
-    val instanceToken = remember { Any() }
+    val internalToken = remember { Any() }
+    val instanceToken = effectToken ?: internalToken
     val isPersistentMode = effectMode.isPersistentOverlay
-    val isPersistentActive = isPersistentMode && ActiveTouchEffectTracker.activeId === instanceToken
+    val isPersistentActive = isPersistentMode && ActiveTouchEffectTracker.isActive(instanceToken)
+    val activationTime = if (isPersistentActive) ActiveTouchEffectTracker.activationTimeMs(instanceToken) else 0L
+    val frostCache = remember(effectMode) { if (effectMode == TouchEffectMode.FROST) FrostOverlayCache() else null }
+    val iceCache = remember(effectMode) { if (effectMode == TouchEffectMode.ICE) IceOverlayCache() else null }
+    val crackCache = remember(effectMode) { if (effectMode == TouchEffectMode.CRACK) CrackOverlayCache() else null }
+    var scaleJob by remember { mutableStateOf<Job?>(null) }
+    var overlayJob by remember { mutableStateOf<Job?>(null) }
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val isTwin = LocalTwinColor.current.enabled
 
     DisposableEffect(instanceToken) {
         onDispose {
+            scaleJob?.cancel()
+            overlayJob?.cancel()
             ActiveTouchEffectTracker.clearIfMatch(instanceToken)
         }
     }
 
-    LaunchedEffect(isPersistentActive, effectMode) {
-        if (isPersistentMode) {
-            if (!isPersistentActive && glowAnim.value > 0.01f) {
-                glowAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                )
-                ringProgress.snapTo(0f)
+    LaunchedEffect(isPersistentActive, activationTime, effectMode) {
+        if (!isPersistentMode) {
+            // Clean up any leftover persistent overlay when switching modes
+            ActiveTouchEffectTracker.clearIfMatch(instanceToken)
+            scaleJob?.cancel()
+            overlayJob?.cancel()
+            glowAnim.snapTo(0f)
+            ringProgress.snapTo(0f)
+            frostShimmer.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (isPersistentActive) {
+            // Auto-return Ice, Frost, and Crack smoothly back to normal after 15 seconds
+            launch {
+                val elapsed = (android.os.SystemClock.uptimeMillis() - activationTime).coerceAtLeast(0L)
+                val remaining = (ActiveTouchEffectTracker.AUTO_CLEAR_MS - elapsed).coerceAtLeast(0L)
+                if (remaining > 0L) delay(remaining)
+                ActiveTouchEffectTracker.clearIfMatch(instanceToken)
             }
+            // Ensure programmatic activations (e.g., flipping the Switch inside Stop card) also animate in
+            if (glowAnim.value < 0.35f) {
+                val startP = when (effectMode) {
+                    TouchEffectMode.CRACK -> 0.25f
+                    TouchEffectMode.ICE -> 0.16f
+                    TouchEffectMode.FROST -> 0.04f
+                    else -> 0.15f
+                }
+                val growMs = when (effectMode) {
+                    TouchEffectMode.CRACK -> 170
+                    TouchEffectMode.ICE -> 260
+                    TouchEffectMode.FROST -> 720
+                    else -> 340
+                }
+                ringProgress.snapTo(startP)
+                glowAnim.snapTo(0.35f)
+                launch {
+                    ringProgress.animateTo(1f, tween(durationMillis = growMs, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    glowAnim.animateTo(1f, tween(durationMillis = 72, easing = FastOutSlowInEasing))
+                }
+            }
+            if (effectMode == TouchEffectMode.FROST) {
+                frostShimmer.snapTo(0f)
+                frostShimmer.animateTo(
+                    targetValue = (2.0 * Math.PI).toFloat(),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 3200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    )
+                )
+            }
+        } else if (glowAnim.value > 0.01f) {
+            glowAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            )
+            ringProgress.snapTo(0f)
+            frostShimmer.snapTo(0f)
         }
     }
 
@@ -141,23 +206,42 @@ fun Modifier.bouncyGlassTouch(
                 }
 
                 when (effectMode) {
+                    TouchEffectMode.ICE -> {
+                        if (iceCache != null) {
+                            drawIceOverlay(
+                                center = resolvedCenter,
+                                progress = ringProgress.value,
+                                alpha = glow,
+                                tapVariant = tapParity,
+                                cornerRadiusPx = cornerRadius.toPx(),
+                                cache = iceCache
+                            )
+                        }
+                    }
                     TouchEffectMode.FROST -> {
-                        drawFrostOverlay(
-                            center = resolvedCenter,
-                            progress = ringProgress.value,
-                            alpha = glow,
-                            tapVariant = tapParity,
-                            cornerRadiusPx = cornerRadius.toPx()
-                        )
+                        if (frostCache != null) {
+                            drawFrostOverlay(
+                                center = resolvedCenter,
+                                progress = ringProgress.value,
+                                alpha = glow,
+                                tapVariant = tapParity,
+                                cornerRadiusPx = cornerRadius.toPx(),
+                                cache = frostCache,
+                                shimmerPhase = frostShimmer.value
+                            )
+                        }
                     }
                     TouchEffectMode.CRACK -> {
-                        drawCrackOverlay(
-                            center = resolvedCenter,
-                            progress = ringProgress.value,
-                            alpha = glow,
-                            tapVariant = tapParity,
-                            cornerRadiusPx = cornerRadius.toPx()
-                        )
+                        if (crackCache != null) {
+                            drawCrackOverlay(
+                                center = resolvedCenter,
+                                progress = ringProgress.value,
+                                alpha = glow,
+                                tapVariant = tapParity,
+                                cornerRadiusPx = cornerRadius.toPx(),
+                                cache = crackCache
+                            )
+                        }
                     }
                     else -> {
                         val sweepX = size.width * sweepAnim.value
@@ -233,7 +317,7 @@ fun Modifier.bouncyGlassTouch(
                 }
             }
         }
-        .pointerInput(scaleDown, effectMode) {
+        .pointerInput(scaleDown, effectMode, enableGlassFlash, effectGroup, instanceToken, activateOnDown) {
             awaitEachGesture {
                 // Observe on Initial pass so ModalBottomSheet / clickable never swallow press or release
                 var downEvent = awaitPointerEvent(PointerEventPass.Initial)
@@ -244,8 +328,8 @@ fun Modifier.bouncyGlassTouch(
                 lastTapOffset = downEvent.changes.firstOrNull { it.pressed }?.position
                     ?: Offset(size.width / 2f, size.height / 2f)
 
-                if (effectMode.isPersistentOverlay) {
-                    ActiveTouchEffectTracker.activate(instanceToken)
+                if (effectMode.isPersistentOverlay && enableGlassFlash && activateOnDown) {
+                    ActiveTouchEffectTracker.activate(instanceToken, effectGroup)
                 }
 
                 val aspect = if (size.height > 0) size.width.toFloat() / size.height.toFloat() else 1f
@@ -288,9 +372,18 @@ fun Modifier.bouncyGlassTouch(
                         releaseStretchY = pop
                         maxTilt = 0f
                     }
-                    TouchEffectMode.FROST -> {
+                    TouchEffectMode.ICE -> {
                         val dip = if (isWideRow) 0.96f else 0.92f
                         val pop = if (isWideRow) 1.015f else 1.03f
+                        pressScaleX = dip
+                        pressScaleY = dip
+                        releaseStretchX = pop
+                        releaseStretchY = pop
+                        maxTilt = 0f
+                    }
+                    TouchEffectMode.FROST -> {
+                        val dip = if (isWideRow) 0.968f else 0.935f
+                        val pop = if (isWideRow) 1.012f else 1.024f
                         pressScaleX = dip
                         pressScaleY = dip
                         releaseStretchX = pop
@@ -316,63 +409,73 @@ fun Modifier.bouncyGlassTouch(
                     }
                 }
 
-                scope.launch {
-                    sweepAnim.snapTo(0f)
-                    if (effectMode == TouchEffectMode.PULSE ||
-                        effectMode == TouchEffectMode.FROST ||
-                        effectMode == TouchEffectMode.CRACK
-                    ) {
-                        val startP = when (effectMode) {
-                            TouchEffectMode.CRACK -> 0.25f
-                            TouchEffectMode.FROST -> 0.16f
-                            else -> 0.15f
+                if (enableGlassFlash && activateOnDown) {
+                    overlayJob?.cancel()
+                    overlayJob = scope.launch {
+                        sweepAnim.snapTo(0f)
+                        if (effectMode == TouchEffectMode.PULSE ||
+                            effectMode == TouchEffectMode.ICE ||
+                            effectMode == TouchEffectMode.FROST ||
+                            effectMode == TouchEffectMode.CRACK
+                        ) {
+                            val startP = when (effectMode) {
+                                TouchEffectMode.CRACK -> 0.25f
+                                TouchEffectMode.ICE -> 0.16f
+                                TouchEffectMode.FROST -> 0.04f
+                                else -> 0.15f
+                            }
+                            val growMs = when (effectMode) {
+                                TouchEffectMode.CRACK -> 170
+                                TouchEffectMode.ICE -> 260
+                                TouchEffectMode.FROST -> 720
+                                else -> 340
+                            }
+                            ringProgress.snapTo(startP)
+                            launch {
+                                ringProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = growMs, easing = FastOutSlowInEasing)
+                                )
+                            }
                         }
-                        val growMs = when (effectMode) {
-                            TouchEffectMode.CRACK -> 180
-                            TouchEffectMode.FROST -> 280
-                            else -> 360
-                        }
-                        ringProgress.snapTo(startP)
                         launch {
-                            ringProgress.animateTo(
+                            if (effectMode.isPersistentOverlay && glowAnim.value < 0.35f) {
+                                glowAnim.snapTo(0.35f)
+                            }
+                            glowAnim.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = growMs, easing = FastOutSlowInEasing)
+                                animationSpec = tween(
+                                    durationMillis = when (effectMode) {
+                                        TouchEffectMode.SNAP, TouchEffectMode.CRACK -> 42
+                                        TouchEffectMode.ICE, TouchEffectMode.FROST -> 72
+                                        else -> 68
+                                    },
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                        }
+                        launch {
+                            sweepAnim.animateTo(
+                                targetValue = 1.35f,
+                                animationSpec = tween(
+                                    durationMillis = when (effectMode) {
+                                        TouchEffectMode.GLOW -> 420
+                                        TouchEffectMode.SNAP -> 195
+                                        else -> 320
+                                    },
+                                    easing = FastOutSlowInEasing
+                                )
                             )
                         }
                     }
-                    launch {
-                        if (effectMode.isPersistentOverlay && glowAnim.value < 0.35f) {
-                            glowAnim.snapTo(0.35f)
-                        }
-                        glowAnim.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = when (effectMode) {
-                                    TouchEffectMode.SNAP, TouchEffectMode.CRACK -> 42
-                                    TouchEffectMode.FROST -> 75
-                                    else -> 70
-                                },
-                                easing = FastOutSlowInEasing
-                            )
-                        )
-                    }
-                    launch {
-                        sweepAnim.animateTo(
-                            targetValue = 1.35f,
-                            animationSpec = tween(
-                                durationMillis = when (effectMode) {
-                                    TouchEffectMode.GLOW -> 440
-                                    TouchEffectMode.SNAP -> 200
-                                    else -> 340
-                                },
-                                easing = FastOutSlowInEasing
-                            )
-                        )
-                    }
-                    if (doScale) {
+                }
+
+                scaleJob?.cancel()
+                if (doScale) {
+                    scaleJob = scope.launch {
                         val pressMs = when (effectMode) {
-                            TouchEffectMode.SNAP, TouchEffectMode.CRACK -> 35
-                            else -> 65
+                            TouchEffectMode.SNAP, TouchEffectMode.CRACK -> 34
+                            else -> 60
                         }
                         launch {
                             scaleXAnim.animateTo(
@@ -395,12 +498,14 @@ fun Modifier.bouncyGlassTouch(
                     event = awaitPointerEvent(PointerEventPass.Initial)
                 }
 
-                scope.launch {
+                scaleJob?.cancel()
+                scaleJob = scope.launch {
                     if (doScale) {
                         val reboundSpec = when (effectMode) {
                             TouchEffectMode.PULSE -> spring<Float>(dampingRatio = 0.56f, stiffness = 290f)
                             TouchEffectMode.SNAP -> spring<Float>(dampingRatio = 0.50f, stiffness = 980f)
-                            TouchEffectMode.FROST -> spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+                            TouchEffectMode.ICE -> spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+                            TouchEffectMode.FROST -> spring<Float>(dampingRatio = 0.76f, stiffness = 340f)
                             TouchEffectMode.CRACK -> spring<Float>(dampingRatio = 0.42f, stiffness = 860f)
                             else -> spring<Float>(dampingRatio = 0.24f, stiffness = 500f)
                         }
@@ -425,7 +530,7 @@ fun Modifier.bouncyGlassTouch(
                             }
                         }
                     }
-                    if (!effectMode.isPersistentOverlay) {
+                    if (!effectMode.isPersistentOverlay && enableGlassFlash && activateOnDown) {
                         launch {
                             glowAnim.animateTo(
                                 targetValue = 0f,
@@ -439,16 +544,6 @@ fun Modifier.bouncyGlassTouch(
                                 )
                             )
                         }
-                    } else {
-                        // Keep Frost/Crack locked solid until another button is pressed or tab closes
-                        launch {
-                            if (glowAnim.value < 0.99f) {
-                                glowAnim.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing)
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -456,13 +551,14 @@ fun Modifier.bouncyGlassTouch(
 }
 
 /**
- * Triggers a staggered motion effect on song and folder cards whenever [trigger] increments (> 0),
- * matching the currently selected [TouchEffectMode] (Jiggle, Pulse, Glow, Snap Pop, or Static).
+ * Triggers a staggered, mode-specific motion & subtle visual sheen on song and folder cards
+ * whenever [trigger] increments (> 0) — including taps AND swipes between All Audios ↔ Folders.
  */
 fun Modifier.rubberCardJiggle(
     trigger: Int,
     staggerIndex: Int = 0,
-    direction: Float = 1f
+    direction: Float = 1f,
+    cornerRadius: Dp = 22.dp
 ): Modifier = composed {
     val effectMode = LocalTouchEffect.current
     if (effectMode == TouchEffectMode.STATIC) return@composed this
@@ -472,15 +568,20 @@ fun Modifier.rubberCardJiggle(
     val shiftXAnim = remember { Animatable(0f) }
     val shiftYAnim = remember { Animatable(0f) }
     val alphaAnim = remember { Animatable(1f) }
+    val sheenAnim = remember { Animatable(0f) }
+    val primaryColor = MaterialTheme.colorScheme.primary
     val safeDir = if (direction >= 0f) 1f else -1f
     val parityTilt = if (staggerIndex % 2 == 0) safeDir else -safeDir
 
     LaunchedEffect(trigger, effectMode) {
         if (trigger <= 0) return@LaunchedEffect
-        val staggerDelay = (staggerIndex.coerceAtMost(8)) * when (effectMode) {
-            TouchEffectMode.SNAP -> 18L
-            TouchEffectMode.GLOW -> 24L
-            else -> 30L
+        val staggerDelay = (staggerIndex.coerceAtMost(7)) * when (effectMode) {
+            TouchEffectMode.SNAP -> 16L
+            TouchEffectMode.GLOW -> 22L
+            TouchEffectMode.CRACK -> 18L
+            TouchEffectMode.FROST -> 26L
+            TouchEffectMode.ICE -> 24L
+            else -> 28L
         }
         if (staggerDelay > 0L) delay(staggerDelay)
 
@@ -503,30 +604,42 @@ fun Modifier.rubberCardJiggle(
                     shiftXAnim.snapTo(16f * safeDir)
                     shiftXAnim.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 430f))
                 }
+                launch {
+                    sheenAnim.snapTo(0.55f)
+                    sheenAnim.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+                }
             }
             TouchEffectMode.PULSE -> {
-                val breathe = spring<Float>(dampingRatio = 0.58f, stiffness = 310f)
+                val breathe = spring<Float>(dampingRatio = 0.58f, stiffness = 300f)
                 launch {
-                    scaleXAnim.snapTo(0.94f)
+                    scaleXAnim.snapTo(0.93f)
                     scaleXAnim.animateTo(1f, breathe)
                 }
                 launch {
-                    scaleYAnim.snapTo(0.94f)
+                    scaleYAnim.snapTo(0.93f)
                     scaleYAnim.animateTo(1f, breathe)
                 }
                 launch {
-                    alphaAnim.snapTo(0.72f)
+                    alphaAnim.snapTo(0.76f)
                     alphaAnim.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    sheenAnim.snapTo(0.90f)
+                    sheenAnim.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
                 }
             }
             TouchEffectMode.GLOW -> {
                 launch {
-                    alphaAnim.snapTo(0.55f)
-                    alphaAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+                    alphaAnim.snapTo(0.72f)
+                    alphaAnim.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    sheenAnim.snapTo(1f)
+                    sheenAnim.animateTo(0f, tween(460, easing = FastOutSlowInEasing))
                 }
             }
             TouchEffectMode.SNAP -> {
-                val crisp = spring<Float>(dampingRatio = 0.52f, stiffness = 920f)
+                val crisp = spring<Float>(dampingRatio = 0.52f, stiffness = 960f)
                 launch {
                     scaleXAnim.snapTo(0.95f)
                     scaleXAnim.animateTo(1f, crisp)
@@ -539,49 +652,182 @@ fun Modifier.rubberCardJiggle(
                     shiftYAnim.snapTo(18f)
                     shiftYAnim.animateTo(0f, crisp)
                 }
+                launch {
+                    sheenAnim.snapTo(0.82f)
+                    sheenAnim.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+                }
+            }
+            TouchEffectMode.ICE -> {
+                // Solid crisp glacier slide & cool faceted flash
+                val rigid = spring<Float>(dampingRatio = 0.72f, stiffness = 420f)
+                launch {
+                    scaleXAnim.snapTo(0.965f)
+                    scaleXAnim.animateTo(1f, rigid)
+                }
+                launch {
+                    scaleYAnim.snapTo(0.965f)
+                    scaleYAnim.animateTo(1f, rigid)
+                }
+                launch {
+                    shiftXAnim.snapTo(12f * safeDir)
+                    shiftXAnim.animateTo(0f, rigid)
+                }
+                launch {
+                    alphaAnim.snapTo(0.74f)
+                    alphaAnim.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    sheenAnim.snapTo(0.95f)
+                    sheenAnim.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
+                }
             }
             TouchEffectMode.FROST -> {
-                val chillSettle = spring<Float>(dampingRatio = 0.78f, stiffness = 340f)
+                // Soft drifting arrival with icy-blue rim & pale snowy condensation glint
+                val calmDrift = spring<Float>(dampingRatio = 0.84f, stiffness = 260f)
                 launch {
-                    scaleXAnim.snapTo(0.97f)
-                    scaleXAnim.animateTo(1f, chillSettle)
+                    scaleXAnim.snapTo(0.98f)
+                    scaleXAnim.animateTo(1f, calmDrift)
                 }
                 launch {
-                    scaleYAnim.snapTo(0.97f)
-                    scaleYAnim.animateTo(1f, chillSettle)
+                    scaleYAnim.snapTo(0.98f)
+                    scaleYAnim.animateTo(1f, calmDrift)
                 }
                 launch {
-                    alphaAnim.snapTo(0.62f)
-                    alphaAnim.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+                    shiftYAnim.snapTo(10f)
+                    shiftYAnim.animateTo(0f, calmDrift)
+                }
+                launch {
+                    alphaAnim.snapTo(0.68f)
+                    alphaAnim.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    sheenAnim.snapTo(1f)
+                    sheenAnim.animateTo(0f, tween(480, easing = FastOutSlowInEasing))
                 }
             }
             TouchEffectMode.CRACK -> {
-                val impact = spring<Float>(dampingRatio = 0.46f, stiffness = 820f)
+                // Crisp impact recoil with quick silver tempered-glass edge glint
+                val impact = spring<Float>(dampingRatio = 0.44f, stiffness = 860f)
                 launch {
-                    scaleXAnim.snapTo(0.94f)
+                    scaleXAnim.snapTo(0.93f)
                     scaleXAnim.animateTo(1f, impact)
                 }
                 launch {
-                    scaleYAnim.snapTo(0.94f)
+                    scaleYAnim.snapTo(0.93f)
                     scaleYAnim.animateTo(1f, impact)
+                }
+                launch {
+                    tiltAnim.snapTo(1.2f * parityTilt)
+                    tiltAnim.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = 800f))
                 }
                 launch {
                     shiftYAnim.snapTo(12f)
                     shiftYAnim.animateTo(0f, impact)
+                }
+                launch {
+                    sheenAnim.snapTo(0.92f)
+                    sheenAnim.animateTo(0f, tween(290, easing = FastOutSlowInEasing))
                 }
             }
             TouchEffectMode.STATIC -> Unit
         }
     }
 
-    this.graphicsLayer {
-        scaleX = scaleXAnim.value
-        scaleY = scaleYAnim.value
-        rotationZ = tiltAnim.value
-        translationX = shiftXAnim.value
-        translationY = shiftYAnim.value
-        alpha = alphaAnim.value
-    }
+    this
+        .graphicsLayer {
+            scaleX = scaleXAnim.value
+            scaleY = scaleYAnim.value
+            rotationZ = tiltAnim.value
+            translationX = shiftXAnim.value
+            translationY = shiftYAnim.value
+            alpha = alphaAnim.value
+        }
+        .drawWithContent {
+            drawContent()
+            val s = sheenAnim.value
+            if (s <= 0.01f) return@drawWithContent
+            val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+            when (effectMode) {
+                TouchEffectMode.FROST -> {
+                    drawRoundRect(
+                        color = Color(0xFF69CEFF).copy(alpha = 0.42f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 2.4.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.50f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 0.9.dp.toPx())
+                    )
+                }
+                TouchEffectMode.ICE -> {
+                    drawRoundRect(
+                        color = Color(0xFFCFF2FF).copy(alpha = 0.18f * s),
+                        cornerRadius = cr
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF8CD9F5).copy(alpha = 0.58f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 1.9.dp.toPx())
+                    )
+                }
+                TouchEffectMode.CRACK -> {
+                    drawRoundRect(
+                        color = Color(0xFF05080F).copy(alpha = 0.25f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 2.2.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.65f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 1.0.dp.toPx())
+                    )
+                }
+                TouchEffectMode.GLOW -> {
+                    val sweepX = size.width * (1.25f - s * 1.5f)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.26f * s),
+                                primaryColor.copy(alpha = 0.24f * s),
+                                Color.Transparent
+                            ),
+                            startX = sweepX - size.width * 0.4f,
+                            endX = sweepX + size.width * 0.4f
+                        ),
+                        cornerRadius = cr
+                    )
+                    drawRoundRect(
+                        color = primaryColor.copy(alpha = 0.45f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 1.6.dp.toPx())
+                    )
+                }
+                TouchEffectMode.PULSE -> {
+                    drawRoundRect(
+                        color = primaryColor.copy(alpha = 0.42f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = (1.2f + 1.8f * s).dp.toPx())
+                    )
+                }
+                TouchEffectMode.SNAP -> {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.48f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+                TouchEffectMode.JIGGLE -> {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.28f * s),
+                        cornerRadius = cr,
+                        style = Stroke(width = 1.3.dp.toPx())
+                    )
+                }
+                TouchEffectMode.STATIC -> Unit
+            }
+        }
 }
 
 /**

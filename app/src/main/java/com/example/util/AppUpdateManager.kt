@@ -168,9 +168,9 @@ object AppUpdateManager {
                     "Update download link could not be verified."
                 )
             }
-            if (sha256.isNotEmpty() && !sha256.matches(Regex("^[0-9a-f]{64}$"))) {
+            if (!sha256.matches(Regex("^[0-9a-f]{64}$"))) {
                 return@withContext AppUpdateState.Error(
-                    "Update checksum format is invalid."
+                    "Update checksum could not be verified. Please try again later."
                 )
             }
 
@@ -298,15 +298,13 @@ object AppUpdateManager {
                 )
             }
 
-            if (release.sha256.isNotEmpty()) {
-                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actualHash.equals(release.sha256, ignoreCase = true)) {
-                    partFile.delete()
-                    return@withContext AppUpdateState.Error(
-                        "Downloaded file didn't match the official checksum and was removed for safety.",
-                        release = release
-                    )
-                }
+            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (release.sha256.isEmpty() || !actualHash.equals(release.sha256, ignoreCase = true)) {
+                partFile.delete()
+                return@withContext AppUpdateState.Error(
+                    "Downloaded file didn't match the official checksum and was removed for safety.",
+                    release = release
+                )
             }
 
             if (!partFile.renameTo(finalFile)) {
@@ -355,28 +353,70 @@ object AppUpdateManager {
     ): Boolean {
         return try {
             val pm = context.packageManager
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(
                     apkFile.absolutePath,
-                    PackageManager.PackageInfoFlags.of(0)
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
                 )
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
             } ?: return false
 
-            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.longVersionCode
+            val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
             } else {
                 @Suppress("DEPRECATION")
-                info.versionCode.toLong()
+                pm.getPackageInfo(context.packageName, flags)
             }
-            info.packageName == context.packageName &&
-                archiveVersionCode > BuildConfig.VERSION_CODE.toLong() &&
-                archiveVersionCode >= expectedMinVersionCode.toLong()
+
+            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archiveInfo.versionCode.toLong()
+            }
+            if (archiveInfo.packageName != context.packageName ||
+                archiveVersionCode <= BuildConfig.VERSION_CODE.toLong() ||
+                archiveVersionCode < expectedMinVersionCode.toLong()
+            ) {
+                return false
+            }
+
+            val archiveCerts = extractSignerDigests(archiveInfo)
+            val installedCerts = extractSignerDigests(installedInfo)
+            archiveCerts.isNotEmpty() && archiveCerts == installedCerts
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun extractSignerDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            md.reset()
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun canInstallPackages(context: Context): Boolean {
