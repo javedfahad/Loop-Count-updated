@@ -8,9 +8,20 @@ import coil.memory.MemoryCache
 import com.example.data.local.LoopCountDatabase
 import com.example.data.repository.AudioRepository
 import com.example.playback.AudioPlayerManager
+import com.example.widget.WidgetPresentationHelper
+import com.example.widget.WidgetSnapshotStore
+import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 class LoopCountApp : Application(), ImageLoaderFactory {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val database: LoopCountDatabase by lazy {
         LoopCountDatabase.getDatabase(this)
     }
@@ -35,6 +46,17 @@ class LoopCountApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+
+        // Keep home screen widgets synced with playback state without redrawing on position ticks
+        appScope.launch {
+            playerManager.state
+                .map { state -> WidgetPresentationHelper.fromPlaybackState(state) }
+                .distinctUntilChanged()
+                .collect { snapshot ->
+                    WidgetSnapshotStore.saveSnapshot(this@LoopCountApp, snapshot)
+                    WidgetUpdater.updateAll(this@LoopCountApp, snapshot)
+                }
+        }
     }
 
     override fun newImageLoader(): ImageLoader {

@@ -57,12 +57,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _targetScreen = MutableStateFlow<com.example.ui.Screen?>(null)
     val targetScreen: StateFlow<com.example.ui.Screen?> = _targetScreen.asStateFlow()
 
+    private val _widgetSearchTrigger = MutableStateFlow(0)
+    val widgetSearchTrigger: StateFlow<Int> = _widgetSearchTrigger.asStateFlow()
+
+    private val _widgetVoiceTrigger = MutableStateFlow(0)
+    val widgetVoiceTrigger: StateFlow<Int> = _widgetVoiceTrigger.asStateFlow()
+
     fun navigateToScreen(screen: com.example.ui.Screen) {
         _targetScreen.value = screen
     }
 
     fun clearTargetScreen() {
         _targetScreen.value = null
+    }
+
+    fun clearWidgetSearchTrigger() {
+        _widgetSearchTrigger.value = 0
+    }
+
+    fun clearWidgetVoiceTrigger() {
+        _widgetVoiceTrigger.value = 0
+    }
+
+    fun handleWidgetDestination(destination: com.example.widget.WidgetDestination) {
+        when (destination) {
+            com.example.widget.WidgetDestination.NOW_PLAYING -> {
+                if (playerManager.state.value.currentTrack != null) {
+                    _targetScreen.value = com.example.ui.Screen.NOW_PLAYING
+                } else {
+                    _targetScreen.value = com.example.ui.Screen.HOME
+                }
+            }
+            com.example.widget.WidgetDestination.SEARCH -> {
+                selectTab(0)
+                _targetScreen.value = com.example.ui.Screen.HOME
+                _widgetSearchTrigger.value += 1
+            }
+            com.example.widget.WidgetDestination.FOLDERS -> {
+                selectTab(1)
+                _targetScreen.value = com.example.ui.Screen.HOME
+            }
+            com.example.widget.WidgetDestination.RECORDINGS -> {
+                _targetScreen.value = com.example.ui.Screen.RECORDINGS
+            }
+            com.example.widget.WidgetDestination.VOICE -> {
+                selectTab(0)
+                _targetScreen.value = com.example.ui.Screen.HOME
+                _widgetVoiceTrigger.value += 1
+            }
+        }
     }
 
     init {
@@ -95,6 +138,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(themeMode = mode, accentColor = accent)
                     }
+                    com.example.widget.WidgetSnapshotStore.saveTheme(app, mode, accent)
+                    com.example.widget.WidgetUpdater.updateAll(app)
                 }
             }
         }
@@ -587,6 +632,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(themeMode = mode) }
             repository.saveSettings(mode.name, _uiState.value.accentColor.name)
+            com.example.widget.WidgetSnapshotStore.saveTheme(app, mode, _uiState.value.accentColor)
+            com.example.widget.WidgetUpdater.updateAll(app)
         }
     }
 
@@ -594,6 +641,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(accentColor = accent) }
             repository.saveSettings(_uiState.value.themeMode.name, accent.name)
+            com.example.widget.WidgetSnapshotStore.saveTheme(app, _uiState.value.themeMode, accent)
+            com.example.widget.WidgetUpdater.updateAll(app)
         }
     }
 

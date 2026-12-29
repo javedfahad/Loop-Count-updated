@@ -337,6 +337,15 @@ fun AboutScreen(
                 description = "Control Tuny Music hands-free with your voice. It is completely built without recording or storing anything — our motto is privacy first and foremost, and nothing comes second."
             )
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Feature 15: Recordings Hub
+            FeatureCard(
+                icon = Icons.Default.GraphicEq,
+                title = "15. Recordings Hub",
+                description = "Listen to your voice notes and call recordings easily in one dedicated space — neatly organized by app (such as WhatsApp, Telegram, imo, and recorders) and saved date so your music library stays clean. Designed with privacy at heart, everything stays strictly on your device with full respect for your personal audio."
+            )
+
             Spacer(modifier = Modifier.height(24.dp))
 
             // Section Header: Quick Guide Tips

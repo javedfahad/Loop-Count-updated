@@ -29,9 +29,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Direct website distribution (eertlab.in) in-app updater; remove for Google Play Store builds -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
         <intent>
@@ -69,7 +71,7 @@
             android:theme="@style/Theme.TunyMusic"
             android:windowSoftInputMode="adjustResize">
 
-            <!-- Support opening audio files from external apps (WhatsApp, File Manager, Downloads, etc.) -->
+            <!-- Support opening audio files from external apps (WhatsApp, Telegram, Chrome, File Manager, etc.) -->
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -79,6 +81,7 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
 
+            <!-- Non-audio/* MIME types commonly used by browsers and chat apps for audio files -->
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -87,11 +90,19 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/ogg" />
                 <data android:mimeType="application/x-ogg" />
-                <data android:mimeType="application/itunes" />
+                <data android:mimeType="application/opus" />
+                <data android:mimeType="application/x-opus" />
+                <data android:mimeType="application/flac" />
                 <data android:mimeType="application/x-flac" />
+                <data android:mimeType="application/itunes" />
+                <data android:mimeType="application/x-m4a" />
+                <data android:mimeType="application/x-m4b" />
+                <data android:mimeType="application/x-wav" />
+                <data android:mimeType="application/x-wma" />
+                <data android:mimeType="application/vnd.ms-wma" />
             </intent-filter>
 
-            <!-- Support opening audio by extension for apps without MIME type -->
+            <!-- Support opening audio-only extensions when no MIME type is provided -->
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -100,11 +111,113 @@
                 <data android:scheme="file" />
                 <data android:host="*" />
                 <data android:pathPattern=".*\\.mp3" />
+                <data android:pathPattern=".*\\.MP3" />
+                <data android:pathPattern=".*\\.mp2" />
+                <data android:pathPattern=".*\\.mp1" />
                 <data android:pathPattern=".*\\.wav" />
+                <data android:pathPattern=".*\\.WAV" />
+                <data android:pathPattern=".*\\.wave" />
                 <data android:pathPattern=".*\\.flac" />
+                <data android:pathPattern=".*\\.FLAC" />
+                <data android:pathPattern=".*\\.alac" />
+                <data android:pathPattern=".*\\.ape" />
+                <data android:pathPattern=".*\\.wv" />
+                <data android:pathPattern=".*\\.tta" />
+                <data android:pathPattern=".*\\.aiff" />
+                <data android:pathPattern=".*\\.AIFF" />
+                <data android:pathPattern=".*\\.aif" />
+                <data android:pathPattern=".*\\.aifc" />
+                <data android:pathPattern=".*\\.caf" />
+                <data android:pathPattern=".*\\.au" />
+                <data android:pathPattern=".*\\.snd" />
+                <data android:pathPattern=".*\\.dsf" />
+                <data android:pathPattern=".*\\.dff" />
                 <data android:pathPattern=".*\\.m4a" />
-                <data android:pathPattern=".*\\.ogg" />
+                <data android:pathPattern=".*\\.M4A" />
+                <data android:pathPattern=".*\\.m4b" />
+                <data android:pathPattern=".*\\.M4B" />
+                <data android:pathPattern=".*\\.m4p" />
+                <data android:pathPattern=".*\\.m4r" />
                 <data android:pathPattern=".*\\.aac" />
+                <data android:pathPattern=".*\\.AAC" />
+                <data android:pathPattern=".*\\.adts" />
+                <data android:pathPattern=".*\\.ogg" />
+                <data android:pathPattern=".*\\.OGG" />
+                <data android:pathPattern=".*\\.oga" />
+                <data android:pathPattern=".*\\.OGA" />
+                <data android:pathPattern=".*\\.opus" />
+                <data android:pathPattern=".*\\.OPUS" />
+                <data android:pathPattern=".*\\.spx" />
+                <data android:pathPattern=".*\\.weba" />
+                <data android:pathPattern=".*\\.WEBA" />
+                <data android:pathPattern=".*\\.mka" />
+                <data android:pathPattern=".*\\.MKA" />
+                <data android:pathPattern=".*\\.amr" />
+                <data android:pathPattern=".*\\.AMR" />
+                <data android:pathPattern=".*\\.awb" />
+                <data android:pathPattern=".*\\.3ga" />
+                <data android:pathPattern=".*\\.3GA" />
+                <data android:pathPattern=".*\\.3gp" />
+                <data android:pathPattern=".*\\.3gpp" />
+                <data android:pathPattern=".*\\.wma" />
+                <data android:pathPattern=".*\\.WMA" />
+                <data android:pathPattern=".*\\.ra" />
+                <data android:pathPattern=".*\\.mpc" />
+                <data android:pathPattern=".*\\.ac3" />
+                <data android:pathPattern=".*\\.eac3" />
+                <data android:pathPattern=".*\\.dts" />
+                <data android:pathPattern=".*\\.mid" />
+                <data android:pathPattern=".*\\.midi" />
+                <data android:pathPattern=".*\\.xmf" />
+                <data android:pathPattern=".*\\.mxmf" />
+                <data android:pathPattern=".*\\.rtttl" />
+                <data android:pathPattern=".*\\.rtx" />
+                <data android:pathPattern=".*\\.ota" />
+                <data android:pathPattern=".*\\.imy" />
+            </intent-filter>
+
+            <!-- Support Chrome/Telegram/WhatsApp audio files delivered as application/octet-stream -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.mp3" />
+                <data android:pathPattern=".*\\.MP3" />
+                <data android:pathPattern=".*\\.wav" />
+                <data android:pathPattern=".*\\.WAV" />
+                <data android:pathPattern=".*\\.flac" />
+                <data android:pathPattern=".*\\.FLAC" />
+                <data android:pathPattern=".*\\.alac" />
+                <data android:pathPattern=".*\\.ape" />
+                <data android:pathPattern=".*\\.wv" />
+                <data android:pathPattern=".*\\.aiff" />
+                <data android:pathPattern=".*\\.aif" />
+                <data android:pathPattern=".*\\.m4a" />
+                <data android:pathPattern=".*\\.M4A" />
+                <data android:pathPattern=".*\\.m4b" />
+                <data android:pathPattern=".*\\.M4B" />
+                <data android:pathPattern=".*\\.aac" />
+                <data android:pathPattern=".*\\.AAC" />
+                <data android:pathPattern=".*\\.ogg" />
+                <data android:pathPattern=".*\\.OGG" />
+                <data android:pathPattern=".*\\.oga" />
+                <data android:pathPattern=".*\\.opus" />
+                <data android:pathPattern=".*\\.OPUS" />
+                <data android:pathPattern=".*\\.weba" />
+                <data android:pathPattern=".*\\.mka" />
+                <data android:pathPattern=".*\\.amr" />
+                <data android:pathPattern=".*\\.awb" />
+                <data android:pathPattern=".*\\.3ga" />
+                <data android:pathPattern=".*\\.wma" />
+                <data android:pathPattern=".*\\.ac3" />
+                <data android:pathPattern=".*\\.eac3" />
+                <data android:pathPattern=".*\\.dts" />
+                <data android:pathPattern=".*\\.dsf" />
+                <data android:pathPattern=".*\\.dff" />
             </intent-filter>
 
             <!-- Support system music player action -->
@@ -119,6 +232,18 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-ogg" />
+                <data android:mimeType="application/opus" />
+                <data android:mimeType="application/x-opus" />
+                <data android:mimeType="application/flac" />
+                <data android:mimeType="application/x-flac" />
+                <data android:mimeType="application/itunes" />
+                <data android:mimeType="application/x-m4a" />
+                <data android:mimeType="application/x-m4b" />
+                <data android:mimeType="application/x-wav" />
+                <data android:mimeType="application/x-wma" />
+                <data android:mimeType="application/vnd.ms-wma" />
             </intent-filter>
         </activity>
 
@@ -188,6 +313,71 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Home screen widgets -->
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".widget.CapsuleWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_capsule_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_capsule" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SearchPlayWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_search_play_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_search_play" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ShortcutsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_shortcuts_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_shortcuts" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MediumWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_medium_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_medium" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LargeWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_large_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_large" />
+        </receiver>
     </application>
 
 </manifest>

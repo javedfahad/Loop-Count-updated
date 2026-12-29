@@ -464,7 +464,16 @@ fun AppearanceScreen(
                                         onTwinColorChanged(
                                             currentTwinColor.copy(
                                                 firstColor = currentTwinColor.secondColor,
-                                                secondColor = currentTwinColor.firstColor
+                                                secondColor = currentTwinColor.firstColor,
+                                                mixRatio = (1f - currentTwinColor.safeMixRatio)
+                                                    .coerceIn(TwinColorConfig.MIN_MIX_RATIO, TwinColorConfig.MAX_MIX_RATIO)
+                                            )
+                                        )
+                                    },
+                                    onMixRatioChanged = { ratio ->
+                                        onTwinColorChanged(
+                                            currentTwinColor.copy(
+                                                mixRatio = TwinColorConfig.sanitizeRatio(ratio)
                                             )
                                         )
                                     }
@@ -957,7 +966,7 @@ private fun TwinColorToggleCard(
                 )
                 Text(
                     text = if (twinConfig.enabled) {
-                        "${twinConfig.firstColor.displayName} + ${twinConfig.secondColor.displayName} • Tap to turn off"
+                        "${twinConfig.firstColor.displayName} ${twinConfig.firstPercent}% + ${twinConfig.secondColor.displayName} ${twinConfig.secondPercent}%"
                     } else {
                         "Blend two colors together across the app"
                     },
@@ -992,14 +1001,10 @@ private fun TwinColorEditorCard(
     twinConfig: TwinColorConfig,
     activeSlot: Int,
     onSlotSelected: (Int) -> Unit,
-    onSwapColors: () -> Unit
+    onSwapColors: () -> Unit,
+    onMixRatioChanged: (Float) -> Unit
 ) {
-    val twinBrush = Brush.horizontalGradient(
-        colors = listOf(
-            twinConfig.firstColor.primaryColor,
-            twinConfig.secondColor.primaryColor
-        )
-    )
+    val twinBrush = twinConfig.gradientBrush()
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = GlassStyle.cardBackground(),
@@ -1015,7 +1020,7 @@ private fun TwinColorEditorCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
+                    .height(12.dp)
                     .clip(CircleShape)
                     .background(twinBrush)
             )
@@ -1057,6 +1062,49 @@ private fun TwinColorEditorCard(
                     onClick = { onSlotSelected(1) },
                     testTag = "twin_slot_2",
                     modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Color Mix Ratio slider & quick presets
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Color Mix Ratio",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${twinConfig.firstPercent}% / ${twinConfig.secondPercent}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = twinConfig.blendedColor,
+                        modifier = Modifier.testTag("twin_mix_ratio_label")
+                    )
+                }
+
+                androidx.compose.material3.Slider(
+                    value = twinConfig.safeMixRatio,
+                    onValueChange = { onMixRatioChanged(it) },
+                    valueRange = TwinColorConfig.MIN_MIX_RATIO..TwinColorConfig.MAX_MIX_RATIO,
+                    steps = 15,
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = twinConfig.blendedColor,
+                        activeTrackColor = twinConfig.firstColor.primaryColor,
+                        inactiveTrackColor = twinConfig.secondColor.primaryColor.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("twin_mix_ratio_slider")
                 )
             }
         }

@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
         checkAndRequestPermissions()
 
+        handleWidgetIntent(intent)
         handleAudioIntent(intent)
 
         setContent {
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     onTwinColorChanged = { updated ->
                         twinColor = updated
                         TwinColorPreferences.save(this, updated)
+                        com.example.widget.WidgetUpdater.updateAll(this)
                     },
                     onRequestPermissions = { checkAndRequestPermissions() },
                     onDeleteConsentRequired = { intentSender ->
@@ -88,7 +90,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleWidgetIntent(intent)
         handleAudioIntent(intent)
+    }
+
+    private fun handleWidgetIntent(incomingIntent: Intent?) {
+        val raw = incomingIntent?.getStringExtra(
+            com.example.widget.WidgetPresentationHelper.EXTRA_WIDGET_DESTINATION
+        ) ?: return
+        val destination = com.example.widget.WidgetDestination.fromKey(raw) ?: return
+        incomingIntent.removeExtra(com.example.widget.WidgetPresentationHelper.EXTRA_WIDGET_DESTINATION)
+        viewModel.handleWidgetDestination(destination)
     }
 
     private fun handleAudioIntent(incomingIntent: Intent?) {
@@ -111,6 +123,20 @@ class MainActivity : ComponentActivity() {
             val scheme = uri.scheme?.lowercase()
             if (scheme != "content" && scheme != "file") return
             if (scheme == "content" && uri.authority == "$packageName.fileprovider") return
+            val resolverMime = runCatching { contentResolver.getType(uri) }.getOrNull()
+            val displayName = runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment
+            if (!com.example.util.SupportedAudioFormats.isAllowedIncomingAudio(
+                    intentMimeType = incomingIntent.type,
+                    resolverMimeType = resolverMime,
+                    displayNameOrPath = displayName
+                )
+            ) {
+                return
+            }
             try {
                 if (scheme == "content") {
                     if ((incomingIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {

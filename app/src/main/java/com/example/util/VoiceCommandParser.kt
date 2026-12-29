@@ -26,6 +26,17 @@ data class VoiceSegment(
     val durationMs: Long
 )
 
+enum class VoiceNavDestination {
+    HOME,
+    FOLDERS,
+    APPEARANCE,
+    SETTINGS,
+    ABOUT,
+    SUPPORT,
+    NOW_PLAYING,
+    BACK
+}
+
 sealed class VoiceCommand {
     data class Playback(val action: VoicePlaybackAction) : VoiceCommand()
 
@@ -107,6 +118,8 @@ sealed class VoiceCommand {
         val folderQuery: String?,
         val trackNumber: Int
     ) : VoiceCommand()
+
+    data class Navigate(val destination: VoiceNavDestination) : VoiceCommand()
 
     data class Search(val query: String) : VoiceCommand()
 }

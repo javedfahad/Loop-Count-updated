@@ -16,8 +16,8 @@ android {
         applicationId = "com.aistudio.tunymusic.kxmptz"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.0"
+        versionCode = 12
+        versionName = "2.1"
 
         val buildDate = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date())
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
@@ -26,6 +26,9 @@ android {
         buildConfigField("boolean", "DIRECT_RELEASE", "true")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     signingConfigs {
@@ -67,6 +70,9 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+    androidResources {
+        noCompress += listOf("ort")
+    }
 }
 
 dependencies {
@@ -98,6 +104,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.play.services.nearby)
     implementation(libs.androidx.fragment)
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"))
 
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")

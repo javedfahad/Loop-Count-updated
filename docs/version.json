@@ -1,10 +1,10 @@
 {
-  "versionCode": 11,
-  "versionName": "2.0",
+  "versionCode": 12,
+  "versionName": "2.1",
   "releaseDate": "29/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18726783,
-  "sizeLabel": "17.9 MB",
-  "sha256": "d5781390ec94b6a88671ab3e05fc9a93eb3dc8486e72f67fcd49cf69065bc2aa",
-  "changelog": "• Dual Listen streaming upgrade: supports up to 2 GB audio (4-hour+ audiobooks), starts streaming packets immediately without copying the whole file first, and clears the song & mini player cleanly when host or joiner leaves\n• Full security & device hardening: disabled unencrypted traffic and device backups, restricted file-sharing paths, required verified checksums & matching app signatures for updates, and added memory/storage safeguards for lower-power phones\n• Custom Appearance preview/set flow (icon applies smoothly when leaving the app so it never closes while picking) and privacy-first Voice Commands (zero audio recording)\n• Stress-tested for both low-power and flagship phones across 44 automated tests"
+  "sizeBytes": 130820907,
+  "sizeLabel": "124.8 MB",
+  "sha256": "39b278a875cee3cfdc00ff582e85b50d5cd5ac38de939c5964c41bb16bf1e81d",
+  "changelog": "• 5 Native Home Screen Widgets: Capsule Player, Search & Play, Quick Shortcuts (Folders, Recordings, Voice, Loop), Medium Looper, and Large Showcase — live-matched to your theme, Twin Color blend & custom mix ratio, with one-tap Add to Home Screen & in-app Widgets gallery\n• Offline English Voice Commands powered by bundled on-device speech recognition (works fully offline, zero cloud recording)\n• Dedicated Recordings Hub neatly separated from All Audios & Folders, organized by app & date with privacy-first on-device browsing\n• Twin Color Mix Ratio Slider (10%–90%), color-matched top header (menu bars + Tuny Music title) in Twin & Single Color modes, and alphabetical sidebar navigation\n• Expanded audio-only format support for opening & sharing files from WhatsApp, Telegram, Chrome, and file managers\n• Tested across 74 automated tests"
 }

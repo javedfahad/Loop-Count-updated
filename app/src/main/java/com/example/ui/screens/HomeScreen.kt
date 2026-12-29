@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
-import android.speech.RecognizerIntent
+import android.content.pm.PackageManager
 import android.widget.Toast
 import android.app.Activity
 import java.util.Locale
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,7 +101,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -142,9 +146,12 @@ import com.example.ui.components.LoopifyLogo
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.TrackItemCard
 import com.example.ui.dialogs.FolderOptionsDialog
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import com.example.ui.dialogs.DualListenLaunchAction
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
@@ -152,7 +159,9 @@ import com.example.ui.dialogs.VoiceFolderLoopChoiceDialog
 import com.example.ui.dialogs.VoiceListenDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.LocalAccentColor
 import com.example.ui.theme.LocalTouchEffect
+import com.example.ui.theme.LocalTwinColor
 import com.example.ui.theme.ThemeAccent
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.TouchEffectMode
@@ -162,14 +171,18 @@ import com.example.ui.theme.bouncyGlassTouch
 import com.example.ui.theme.rubberCardJiggle
 import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
+import com.example.util.OfflineVoiceEngine
 import com.example.util.VoiceColorTarget
 import com.example.util.VoiceCommand
 import com.example.util.VoiceCommandParser
 import com.example.util.VoiceDualListenAction
 import com.example.util.VoiceEffectTarget
+import com.example.util.VoiceNavDestination
+import com.example.util.VoicePendingStep
 import com.example.util.VoicePlaybackAction
 import com.example.util.VoiceSegment
 import com.example.util.VoiceSegmentType
+import com.example.util.VoiceSessionManager
 import com.example.util.VoiceSortField
 import com.example.util.VoiceThemeModeTarget
 import com.example.util.toProperTitleCase
@@ -218,7 +231,15 @@ fun HomeScreen(
     onSetThemeMode: (ThemeMode) -> Unit = {},
     onSetTwinColor: (TwinColorConfig) -> Unit = {},
     onOpenDualListen: (DualListenLaunchAction?) -> Unit = {},
-    onReorderFolderTracks: (UserFolder, List<AudioTrack>) -> Unit = { _, _ -> }
+    onReorderFolderTracks: (UserFolder, List<AudioTrack>) -> Unit = { _, _ -> },
+    onOpenAppearance: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
+    widgetSearchTrigger: Int = 0,
+    widgetVoiceTrigger: Int = 0,
+    onWidgetSearchHandled: () -> Unit = {},
+    onWidgetVoiceHandled: () -> Unit = {},
+    onGoBack: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = selectedTab.coerceIn(0, 1), pageCount = { 2 })
@@ -246,12 +267,30 @@ fun HomeScreen(
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     var voiceDialogMessage by remember { mutableStateOf<String?>(null) }
+    var voicePromptText by remember { mutableStateOf<String?>(null) }
+    var pendingVoiceStep by remember { mutableStateOf<VoicePendingStep?>(null) }
     var wasPlayingBeforeVoice by remember { mutableStateOf(false) }
     var pendingFolderLoop by remember { mutableStateOf<VoiceFolderLoopRequest?>(null) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    val offlineVoiceEngine = remember(context) { OfflineVoiceEngine(context.applicationContext) }
+    val voiceEngineState by offlineVoiceEngine.state.collectAsState()
+    val voiceAmplitude by offlineVoiceEngine.amplitude.collectAsState()
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    DisposableEffect(offlineVoiceEngine) {
+        onDispose {
+            offlineVoiceEngine.release()
+        }
+    }
 
     fun VoiceColorTarget.toThemeAccent(): ThemeAccent = when (this) {
         VoiceColorTarget.PURPLE -> ThemeAccent.PURPLE
@@ -286,13 +325,29 @@ fun HomeScreen(
             cmd is VoiceCommand.RepeatCurrent ||
             cmd is VoiceCommand.FolderCommand ||
             cmd is VoiceCommand.PlayFolderTrackNumber ||
-            cmd is VoiceCommand.DualListen
+            cmd is VoiceCommand.DualListen ||
+            cmd is VoiceCommand.Navigate
 
-    fun handleVoiceTranscript(rawTranscript: String) {
+    fun navigateToVoiceDestination(dest: VoiceNavDestination) {
+        when (dest) {
+            VoiceNavDestination.HOME -> coroutineScope.launch { pagerState.scrollToPage(0) }
+            VoiceNavDestination.FOLDERS -> coroutineScope.launch { pagerState.scrollToPage(1) }
+            VoiceNavDestination.APPEARANCE, VoiceNavDestination.SETTINGS -> onOpenAppearance()
+            VoiceNavDestination.ABOUT -> onOpenAbout()
+            VoiceNavDestination.SUPPORT -> onOpenSupport()
+            VoiceNavDestination.NOW_PLAYING -> onOpenNowPlaying()
+            VoiceNavDestination.BACK -> onGoBack()
+        }
+    }
+
+    fun executeVoiceCommand(cmd: VoiceCommand) {
         val showToast: (String) -> Unit = { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
-        when (val cmd = VoiceCommandParser.parse(rawTranscript)) {
+        when (cmd) {
+            is VoiceCommand.Navigate -> {
+                navigateToVoiceDestination(cmd.destination)
+            }
             is VoiceCommand.Playback -> {
                 when (cmd.action) {
                     VoicePlaybackAction.PLAY -> {
@@ -807,66 +862,112 @@ fun HomeScreen(
         }
     }
 
-    val googleVoiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { activityResult ->
-        val shouldResume = wasPlayingBeforeVoice
-        wasPlayingBeforeVoice = false
-        if (activityResult.resultCode == Activity.RESULT_OK) {
-            val candidates = activityResult.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty()
-            // Pick the first candidate that matches a structured command; otherwise top result
-            val chosen = candidates.firstOrNull { VoiceCommandParser.parse(it) !is VoiceCommand.Search }
-                ?: candidates.firstOrNull()
-            if (!chosen.isNullOrEmpty()) {
-                val parsed = VoiceCommandParser.parse(chosen)
-                handleVoiceTranscript(chosen)
-                if (shouldResume && !changesPlaybackOrNav(parsed)) {
-                    playerManager.play()
-                }
-                return@rememberLauncherForActivityResult
-            }
-        }
-        if (shouldResume) {
+    fun finishVoiceAndMaybeResume(shouldResume: Boolean, executedCommand: VoiceCommand?) {
+        showVoiceDialog = false
+        voicePromptText = null
+        voiceDialogMessage = null
+        pendingVoiceStep = null
+        offlineVoiceEngine.cancel()
+        if (shouldResume && (executedCommand == null || !changesPlaybackOrNav(executedCommand))) {
             playerManager.play()
         }
     }
 
-    fun launchGoogleVoicePopup() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a Tuny Music command...")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-        }
-        runCatching {
-            googleVoiceLauncher.launch(intent)
-        }.onFailure {
-            voiceDialogMessage = "Google voice popup isn't available on this device. Type a command or use your keyboard's mic."
+    var autoListenStepCounter by remember { mutableIntStateOf(0) }
+
+    fun handleVoiceInputTranscript(rawTranscript: String) {
+        val result = VoiceSessionManager.resolveInput(rawTranscript, pendingVoiceStep)
+        if (result.nextStep != null) {
+            pendingVoiceStep = result.nextStep
+            voicePromptText = result.prompt
+            voiceDialogMessage = null
             showVoiceDialog = true
+            // Automatically open the mic for step 2 if permission is granted
+            if (hasMicPermission && rawTranscript.isNotBlank()) {
+                autoListenStepCounter++
+            }
+            return
+        }
+        val cmd = result.command ?: return
+        val shouldResumeAfter = wasPlayingBeforeVoice
+        wasPlayingBeforeVoice = false
+        executeVoiceCommand(cmd)
+        result.navigateAfterCommand?.let { navigateToVoiceDestination(it) }
+        finishVoiceAndMaybeResume(shouldResumeAfter, cmd)
+    }
+
+    fun startOfflineListeningSession() {
+        voiceDialogMessage = null
+        offlineVoiceEngine.startListening { transcript ->
+            if (transcript.isBlank()) {
+                voiceDialogMessage = "I didn't catch that. Tap Speak Again or type your command."
+                showVoiceDialog = true
+            } else {
+                handleVoiceInputTranscript(transcript)
+            }
+        }
+    }
+
+    LaunchedEffect(autoListenStepCounter) {
+        if (autoListenStepCounter > 0 && showVoiceDialog && hasMicPermission) {
+            startOfflineListeningSession()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMicPermission = granted
+        showVoiceDialog = true
+        if (granted) {
+            voiceDialogMessage = null
+            startOfflineListeningSession()
+        } else {
+            voiceDialogMessage = "Microphone permission is turned off. You can still type any command below."
         }
     }
 
     fun triggerVoiceInput() {
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
-        // Pause active playback so Google's mic hears the user clearly
+        pendingVoiceStep = null
+        voicePromptText = null
+        voiceDialogMessage = null
+        // Pause active playback so the offline microphone hears the user clearly
         if (playbackState.isPlaying) {
             wasPlayingBeforeVoice = true
             playerManager.pause()
         } else {
             wasPlayingBeforeVoice = false
         }
-        voiceDialogMessage = null
-        launchGoogleVoicePopup()
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        hasMicPermission = granted
+        showVoiceDialog = true
+        if (granted) {
+            startOfflineListeningSession()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     LaunchedEffect(selectedTab) {
         if (pagerState.currentPage != selectedTab && (selectedTab == 0 || selectedTab == 1)) {
             pagerState.scrollToPage(selectedTab)
+        }
+    }
+
+    LaunchedEffect(widgetSearchTrigger) {
+        if (widgetSearchTrigger > 0) {
+            isSearchActive = true
+            onWidgetSearchHandled()
+        }
+    }
+
+    LaunchedEffect(widgetVoiceTrigger) {
+        if (widgetVoiceTrigger > 0) {
+            triggerVoiceInput()
+            onWidgetVoiceHandled()
         }
     }
 
@@ -1347,29 +1448,28 @@ fun HomeScreen(
 
     if (showVoiceDialog) {
         VoiceListenDialog(
+            engineState = voiceEngineState,
+            amplitude = voiceAmplitude,
+            languageLabel = offlineVoiceEngine.languageMode.displayName,
+            promptText = voicePromptText,
             initialMessage = voiceDialogMessage,
-            showVoicePopupButton = voiceDialogMessage == null,
-            onLaunchVoicePopup = {
-                showVoiceDialog = false
-                launchGoogleVoicePopup()
+            hasMicPermission = hasMicPermission,
+            onStartListening = {
+                startOfflineListeningSession()
+            },
+            onStopAndTranscribe = {
+                offlineVoiceEngine.stopAndTranscribe()
+            },
+            onRequestMicPermission = {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             },
             onResult = { transcript ->
-                val shouldResumeAfter = wasPlayingBeforeVoice
-                wasPlayingBeforeVoice = false
-                showVoiceDialog = false
-                val parsed = VoiceCommandParser.parse(transcript)
-                handleVoiceTranscript(transcript)
-                if (shouldResumeAfter && !changesPlaybackOrNav(parsed)) {
-                    playerManager.play()
-                }
+                handleVoiceInputTranscript(transcript)
             },
             onDismiss = {
                 val shouldResume = wasPlayingBeforeVoice
                 wasPlayingBeforeVoice = false
-                showVoiceDialog = false
-                if (shouldResume) {
-                    playerManager.play()
-                }
+                finishVoiceAndMaybeResume(shouldResume = shouldResume, executedCommand = null)
             }
         )
     }
@@ -1466,6 +1566,16 @@ fun HomeScreen(
                         )
                     )
                 } else {
+                    val activeAccent = LocalAccentColor.current
+                    val activeTwin = LocalTwinColor.current
+                    val isSingleColor = !activeTwin.enabled && activeAccent != ThemeAccent.NONE
+                    val headerTwinBrush = if (activeTwin.enabled) activeTwin.gradientBrush() else null
+                    val headerSolidColor = if (isSingleColor) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+
                     TopAppBar(
                         navigationIcon = {
                             IconButton(
@@ -1476,7 +1586,21 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Menu,
-                                    contentDescription = "Open navigation drawer"
+                                    contentDescription = "Open navigation drawer",
+                                    tint = if (headerTwinBrush != null) Color.White else headerSolidColor,
+                                    modifier = if (headerTwinBrush != null) {
+                                        Modifier
+                                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawRect(
+                                                    brush = headerTwinBrush,
+                                                    blendMode = BlendMode.SrcAtop
+                                                )
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                             }
                         },
@@ -1490,7 +1614,11 @@ fun HomeScreen(
                                     text = "Tuny Music",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 19.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = if (headerTwinBrush != null) {
+                                        TextStyle(brush = headerTwinBrush)
+                                    } else {
+                                        TextStyle(color = headerSolidColor)
+                                    },
                                     maxLines = 1
                                 )
                             }

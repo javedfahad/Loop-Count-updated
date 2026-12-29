@@ -2,4 +2,31 @@
     <string name="app_name">Tuny Music</string>
     <string name="playback_channel_name">Music Playback</string>
     <string name="playback_channel_description">Active media playback notifications</string>
+
+    <!-- Home screen widgets -->
+    <string name="widget_capsule_name">Capsule Player</string>
+    <string name="widget_capsule_desc">Minimal rounded pill with play, pause, and skip</string>
+    <string name="widget_search_play_name">Search &amp; Play</string>
+    <string name="widget_search_play_desc">Playback controls with instant library search and voice</string>
+    <string name="widget_shortcuts_name">Quick Shortcuts</string>
+    <string name="widget_shortcuts_desc">Player plus instant launchers for Folders, Recordings, Voice, and Loop</string>
+    <string name="widget_medium_name">Medium Looper</string>
+    <string name="widget_medium_desc">Balanced cover art with live loop badge, repeat cycle, and speed control</string>
+    <string name="widget_large_name">Large Showcase</string>
+    <string name="widget_large_desc">Full cover art showcase with frosted control dock and live loop status</string>
+
+    <string name="widget_ready_subtitle">Tap to start listening</string>
+    <string name="widget_search_hint">Search songs &amp; folders…</string>
+    <string name="widget_loop_off">Loop Off</string>
+    <string name="widget_speed_default">1x</string>
+
+    <string name="widget_album_art_cd">Album artwork</string>
+    <string name="widget_play_pause_cd">Play or pause</string>
+    <string name="widget_next_cd">Next track</string>
+    <string name="widget_prev_cd">Previous track</string>
+    <string name="widget_repeat_cd">Cycle repeat mode</string>
+    <string name="widget_search_cd">Search library</string>
+    <string name="widget_folders_cd">Open folders</string>
+    <string name="widget_recordings_cd">Open recordings</string>
+    <string name="widget_voice_cd">Offline voice command</string>
 </resources>

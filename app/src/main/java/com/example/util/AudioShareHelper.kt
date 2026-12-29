@@ -122,10 +122,6 @@ object AudioShareHelper {
         } catch (_: Exception) {
             null
         }
-        return if (!detected.isNullOrBlank() && detected.startsWith("audio/")) {
-            detected
-        } else {
-            "audio/*"
-        }
+        return SupportedAudioFormats.resolveAudioMimeType(detected, uri.lastPathSegment)
     }
 }

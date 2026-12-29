@@ -37,12 +37,15 @@ import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.FolderDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.screens.RecordingsScreen
 import com.example.ui.screens.SupportLoopifyScreen
+import com.example.ui.screens.WidgetsScreen
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.EffectPreferences
 import com.example.ui.theme.LocalTouchEffect
 import com.example.ui.theme.TouchEffectState
 import com.example.ui.theme.TwinColorConfig
+import com.example.util.RecordingsClassifier
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 
@@ -50,9 +53,11 @@ enum class Screen {
     SPLASH,
     HOME,
     FOLDER_DETAIL,
+    RECORDINGS,
     APPEARANCE,
     ABOUT,
     SUPPORT,
+    WIDGETS,
     NOW_PLAYING
 }
 
@@ -90,6 +95,8 @@ fun MainApp(
     }
 
     val targetScreen by viewModel.targetScreen.collectAsState()
+    val widgetSearchTrigger by viewModel.widgetSearchTrigger.collectAsState()
+    val widgetVoiceTrigger by viewModel.widgetVoiceTrigger.collectAsState()
     LaunchedEffect(targetScreen) {
         targetScreen?.let {
             if (it == Screen.NOW_PLAYING && currentScreen != Screen.NOW_PLAYING && currentScreen != Screen.SPLASH) {
@@ -108,16 +115,32 @@ fun MainApp(
         }
     }
 
-    val activeUserFolder = remember(uiState.userFolders, uiState.deviceFolders, selectedFolderId, selectedDeviceFolderName) {
+    // Strictly separate voice/call recordings into the Recordings section only
+    val libraryTracks = remember(uiState.allTracks) {
+        RecordingsClassifier.filterLibraryTracks(uiState.allTracks)
+    }
+    val libraryDeviceFolders = remember(uiState.deviceFolders) {
+        uiState.deviceFolders.mapNotNull { folder ->
+            val filtered = RecordingsClassifier.filterLibraryTracks(folder.tracks)
+            if (filtered.isEmpty()) null else folder.copy(tracks = filtered, trackCount = filtered.size)
+        }
+    }
+    val libraryUserFolders = remember(uiState.userFolders) {
+        uiState.userFolders.map { folder ->
+            folder.copy(tracks = RecordingsClassifier.filterLibraryTracks(folder.tracks))
+        }
+    }
+
+    val activeUserFolder = remember(libraryUserFolders, libraryDeviceFolders, selectedFolderId, selectedDeviceFolderName) {
         val folderId = selectedFolderId
         if (folderId != null && folderId > 0L) {
-            uiState.userFolders.find { it.id == folderId } ?: UserFolder(
+            libraryUserFolders.find { it.id == folderId } ?: UserFolder(
                 id = folderId,
                 name = "Folder"
             )
         } else {
             val devName = selectedDeviceFolderName
-            val devFolder = uiState.deviceFolders.find { it.name == devName }
+            val devFolder = libraryDeviceFolders.find { it.name == devName }
             if (devFolder != null) {
                 UserFolder(
                     id = -1L,
@@ -200,6 +223,10 @@ fun MainApp(
                                     scope.launch { drawerState.close() }
                                     showDualListenSheet = true
                                 },
+                                onNavigateToRecordings = {
+                                    scope.launch { drawerState.close() }
+                                    currentScreen = Screen.RECORDINGS
+                                },
                                 onNavigateToSupport = {
                                     scope.launch { drawerState.close() }
                                     currentScreen = Screen.SUPPORT
@@ -212,6 +239,10 @@ fun MainApp(
                                     scope.launch { drawerState.close() }
                                     currentScreen = Screen.ABOUT
                                 },
+                                onNavigateToWidgets = {
+                                    scope.launch { drawerState.close() }
+                                    currentScreen = Screen.WIDGETS
+                                },
                                 onCheckForUpdate = {
                                     scope.launch { drawerState.close() }
                                     showUpdateDialog = true
@@ -223,9 +254,9 @@ fun MainApp(
                         }
                     ) {
                         HomeScreen(
-                            tracks = uiState.allTracks,
-                            userFolders = uiState.userFolders,
-                            deviceFolders = uiState.deviceFolders.associate { it.name to it.tracks },
+                            tracks = libraryTracks,
+                            userFolders = libraryUserFolders,
+                            deviceFolders = libraryDeviceFolders.associate { it.name to it.tracks },
                             playbackState = playbackState,
                             playerManager = viewModel.playerManager,
                             selectedTab = uiState.selectedTab,
@@ -284,7 +315,14 @@ fun MainApp(
                                 } else {
                                     viewModel.reorderDeviceFolderTracks(folder.name, reordered)
                                 }
-                            }
+                            },
+                            onOpenAppearance = { currentScreen = Screen.APPEARANCE },
+                            onOpenAbout = { currentScreen = Screen.ABOUT },
+                            onOpenSupport = { currentScreen = Screen.SUPPORT },
+                            widgetSearchTrigger = widgetSearchTrigger,
+                            widgetVoiceTrigger = widgetVoiceTrigger,
+                            onWidgetSearchHandled = { viewModel.clearWidgetSearchTrigger() },
+                            onWidgetVoiceHandled = { viewModel.clearWidgetVoiceTrigger() }
                         )
                     }
                 }
@@ -295,7 +333,7 @@ fun MainApp(
                     }
                     FolderDetailScreen(
                         folder = activeUserFolder,
-                        allTracks = uiState.allTracks,
+                        allTracks = libraryTracks,
                         currentTrack = playbackState.currentTrack,
                         isPlaying = playbackState.isPlaying,
                         playbackState = playbackState,
@@ -385,13 +423,30 @@ fun MainApp(
                         onRenameFolder = { folderId, name ->
                             viewModel.renameUserFolder(folderId, name)
                         },
-                        userFolders = uiState.userFolders,
+                        userFolders = libraryUserFolders,
                         onAddMultipleTracksToFolder = { folderId, tracks ->
                             viewModel.addTracksToFolder(folderId, tracks)
                         },
                         onCreateFolderWithMultipleTracks = { name, tracks ->
                             viewModel.createFolderWithMultipleTracks(name, tracks)
                         }
+                    )
+                }
+
+                Screen.RECORDINGS -> {
+                    RecordingsScreen(
+                        tracks = uiState.allTracks,
+                        playbackState = playbackState,
+                        onPlayTrack = { track, queue -> viewModel.playTrack(track, queue) },
+                        onPlayPause = { viewModel.playerManager.togglePlayPause() },
+                        onNext = { viewModel.playerManager.next() },
+                        onCloseMiniPlayer = { viewModel.playerManager.dismissPlayer() },
+                        onOpenNowPlaying = {
+                            previousScreenBeforeNowPlaying = Screen.RECORDINGS
+                            currentScreen = Screen.NOW_PLAYING
+                        },
+                        onRefresh = { viewModel.refreshTracks(showFeedback = true) },
+                        onBack = { currentScreen = Screen.HOME }
                     )
                 }
 
@@ -465,6 +520,13 @@ fun MainApp(
                         currentScreen = Screen.HOME
                     }
                     SupportLoopifyScreen(
+                        onBack = { currentScreen = Screen.HOME }
+                    )
+                }
+
+                Screen.WIDGETS -> {
+                    WidgetsScreen(
+                        playbackState = playbackState,
                         onBack = { currentScreen = Screen.HOME }
                     )
                 }

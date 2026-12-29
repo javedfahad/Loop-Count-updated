@@ -104,7 +104,7 @@ internal object VoiceActionParsers {
     )
 
     private val PUT_THEN_CREATE_FOLDER_REGEX = Regex(
-        """\b(?:put|add|include)\s+(.+?)\s+(?:and|then|into|in)\s+(?:make|create|build)\s+(?:a\s+)?(?:new\s+)?folder\s+(?:called\s+|named\s+|name\s+)?(.+)$"""
+        """\b(?:select|pick|choose|put|add|include)\s+(.+?)\s+(?:and|then|into|in)\s+(?:make|create|build)\s+(?:a\s+)?(?:new\s+)?folder\s+(?:called\s+|named\s+|name\s+)?(.+)$"""
     )
 
     private val ADD_TO_FOLDER_REGEX = Regex(
@@ -117,12 +117,36 @@ internal object VoiceActionParsers {
         parseThemeModeCommand(normalized)?.let { return it }
         parseAccentColorCommand(normalized)?.let { return it }
         parseDualListenCommand(normalized)?.let { return it }
+        parseNavigationCommand(normalized)?.let { return it }
         parseSortCommand(normalized)?.let { return it }
         parseCreateFolderFromRange(normalized)?.let { return it }
         parseCreateFolder(normalized)?.let { return it }
         parsePlayFolderTrackNumber(normalized)?.let { return it }
         parseAddTrackToFolder(normalized)?.let { return it }
         return null
+    }
+
+    private fun parseNavigationCommand(normalized: String): VoiceCommand.Navigate? {
+        return when (normalized) {
+            "open appearance", "appearance", "go to appearance", "show appearance",
+            "open colours", "open colors", "open themes", "open effects" ->
+                VoiceCommand.Navigate(VoiceNavDestination.APPEARANCE)
+            "open settings", "settings", "go to settings", "show settings" ->
+                VoiceCommand.Navigate(VoiceNavDestination.SETTINGS)
+            "open about", "about", "go to about", "show about" ->
+                VoiceCommand.Navigate(VoiceNavDestination.ABOUT)
+            "open support", "support", "go to support" ->
+                VoiceCommand.Navigate(VoiceNavDestination.SUPPORT)
+            "open folders", "show folders", "go to folders", "my folders", "folders" ->
+                VoiceCommand.Navigate(VoiceNavDestination.FOLDERS)
+            "open home", "go home", "home", "show all songs", "all songs", "open songs", "songs" ->
+                VoiceCommand.Navigate(VoiceNavDestination.HOME)
+            "open now playing", "now playing", "open player", "show player", "full player" ->
+                VoiceCommand.Navigate(VoiceNavDestination.NOW_PLAYING)
+            "back", "close" ->
+                VoiceCommand.Navigate(VoiceNavDestination.BACK)
+            else -> null
+        }
     }
 
     private fun parseEffectCommand(normalized: String): VoiceCommand.SetEffect? {
@@ -430,7 +454,8 @@ internal object VoiceActionParsers {
     }
 
     private fun parsePlayFolderTrackNumber(normalized: String): VoiceCommand.PlayFolderTrackNumber? {
-        if (!normalized.startsWith("play ") && !normalized.startsWith("start ") && !normalized.startsWith("open ")) {
+        val hasPlayVerb = Regex("""\b(?:play|start|open)\b""").containsMatchIn(normalized)
+        if (!hasPlayVerb) {
             return null
         }
         if (normalized.contains("minute") || normalized.contains("second") || normalized.contains("hour") || normalized.contains("times") || normalized.contains("repeat") || normalized.contains("loop")) {
@@ -457,7 +482,7 @@ internal object VoiceActionParsers {
         } else {
             null
         }
-        // Only treat as folder-track-number when a folder is mentioned or "number"/"track" is explicitly used
+        // Only treat as folder-track-number when a folder is mentioned or "number"/"no." is explicitly used
         val explicitTrackNum = normalized.contains("number") || normalized.contains("no.") || folderQuery != null
         if (!explicitTrackNum) return null
 
@@ -470,11 +495,13 @@ internal object VoiceActionParsers {
     private fun extractFolderReference(text: String): String {
         val afterFolder = Regex("""\bfolder\s+(.+?)(?=\s+(?:by|in|with|arrange|arrenge|sort|order|length|lenth|duration|alphabet(?:ical(?:ly)?)?|alpha\s*batic|apla\s*batic|name|title|artist|date|ascending|assending|descending|decending|number|song|track|from|please)\b|$)""")
             .find(text)?.groupValues?.getOrNull(1)
-        if (!afterFolder.isNullOrBlank()) return cleanFolderLabel(afterFolder)
+            ?.let { cleanFolderLabel(it) }
+        if (!afterFolder.isNullOrBlank()) return afterFolder
 
         val beforeFolder = Regex("""\b(?:in|from|into|of|open|play)\s+(?:the\s+|my\s+)?([a-z0-9\s]+?)\s+folder\b""")
             .find(text)?.groupValues?.getOrNull(1)
-        if (!beforeFolder.isNullOrBlank()) return cleanFolderLabel(beforeFolder)
+            ?.let { cleanFolderLabel(it) }
+        if (!beforeFolder.isNullOrBlank()) return beforeFolder
 
         return ""
     }

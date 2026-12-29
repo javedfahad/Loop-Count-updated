@@ -18,8 +18,10 @@ import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,9 +46,11 @@ import com.example.ui.theme.runAfterJiggle
 @Composable
 fun NavigationDrawerContent(
     onOpenDualListen: () -> Unit,
+    onNavigateToRecordings: () -> Unit,
     onNavigateToSupport: () -> Unit,
     onNavigateToAppearance: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onNavigateToWidgets: () -> Unit,
     onCheckForUpdate: () -> Unit,
     onCloseDrawer: () -> Unit
 ) {
@@ -96,7 +100,50 @@ fun NavigationDrawerContent(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Navigation Items - Dual Listen
+            // Navigation Items (Alphabetical A → Z)
+            DrawerNavItem(
+                icon = Icons.Default.Info,
+                title = "About Tuny Music",
+                subtitle = "Version & Feature Guide",
+                onClick = {
+                    onCloseDrawer()
+                    onNavigateToAbout()
+                },
+                testTag = "drawer_item_about"
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            DrawerNavItem(
+                icon = Icons.Default.Palette,
+                title = "Appearance",
+                subtitle = "Themes & Accent colors",
+                onClick = {
+                    onCloseDrawer()
+                    onNavigateToAppearance()
+                },
+                testTag = "drawer_item_appearance"
+            )
+
+            // Direct-release only items (hidden automatically when DIRECT_RELEASE = false for Play Store)
+            if (BuildConfig.DIRECT_RELEASE) {
+                Spacer(modifier = Modifier.height(6.dp))
+
+                DrawerNavItem(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "Check for Update",
+                    subtitle = "eertlab.in • v${BuildConfig.VERSION_NAME}",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        onCloseDrawer()
+                        onCheckForUpdate()
+                    },
+                    testTag = "drawer_item_check_update"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             DrawerNavItem(
                 icon = Icons.Default.Headphones,
                 title = "Dual Listen",
@@ -109,11 +156,23 @@ fun NavigationDrawerContent(
                 testTag = "drawer_item_dual_listen"
             )
 
-            // Direct-release only items (hidden automatically when DIRECT_RELEASE = false for Play Store)
+            Spacer(modifier = Modifier.height(6.dp))
+
+            DrawerNavItem(
+                icon = Icons.Default.Mic,
+                title = "Recordings",
+                subtitle = "WhatsApp, Telegram, imo & more",
+                iconTint = MaterialTheme.colorScheme.primary,
+                onClick = {
+                    onCloseDrawer()
+                    onNavigateToRecordings()
+                },
+                testTag = "drawer_item_recordings"
+            )
+
             if (BuildConfig.DIRECT_RELEASE) {
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Navigation Items - Support Tuny Music
                 DrawerNavItem(
                     icon = Icons.Default.Favorite,
                     title = "Support Tuny Music",
@@ -130,44 +189,16 @@ fun NavigationDrawerContent(
             Spacer(modifier = Modifier.height(6.dp))
 
             DrawerNavItem(
-                icon = Icons.Default.Palette,
-                title = "Appearance",
-                subtitle = "Themes & Accent colors",
+                icon = Icons.Default.Widgets,
+                title = "Widgets",
+                subtitle = "Home screen players & shortcuts",
+                iconTint = MaterialTheme.colorScheme.primary,
                 onClick = {
                     onCloseDrawer()
-                    onNavigateToAppearance()
+                    onNavigateToWidgets()
                 },
-                testTag = "drawer_item_appearance"
+                testTag = "drawer_item_widgets"
             )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            DrawerNavItem(
-                icon = Icons.Default.Info,
-                title = "About Tuny Music",
-                subtitle = "Version & Feature Guide",
-                onClick = {
-                    onCloseDrawer()
-                    onNavigateToAbout()
-                },
-                testTag = "drawer_item_about"
-            )
-
-            if (BuildConfig.DIRECT_RELEASE) {
-                Spacer(modifier = Modifier.height(6.dp))
-
-                DrawerNavItem(
-                    icon = Icons.Default.SystemUpdate,
-                    title = "Check for Update",
-                    subtitle = "eertlab.in • v${BuildConfig.VERSION_NAME}",
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    onClick = {
-                        onCloseDrawer()
-                        onCheckForUpdate()
-                    },
-                    testTag = "drawer_item_check_update"
-                )
-            }
 
             Spacer(modifier = Modifier.weight(1f))
 
