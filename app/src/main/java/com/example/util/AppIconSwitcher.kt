@@ -14,7 +14,8 @@ object AppIconSwitcher {
         BrandStyle.ENHANCED to "com.example.MainActivityEnhanced",
         BrandStyle.CLASSIC to "com.example.MainActivityClassic",
         BrandStyle.AURORA_PULSE to "com.example.MainActivityAurora",
-        BrandStyle.GOLDEN_VINYL to "com.example.MainActivityGold"
+        BrandStyle.GOLDEN_VINYL to "com.example.MainActivityGold",
+        BrandStyle.NEW_YEAR to "com.example.MainActivityNewYear"
     )
 
     @Volatile

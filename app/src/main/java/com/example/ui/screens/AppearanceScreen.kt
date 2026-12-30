@@ -78,6 +78,8 @@ import com.example.ui.components.BrandStyle
 import com.example.ui.components.ClassicLoopifyLogo
 import com.example.ui.components.EnhancedLoopifyLogo
 import com.example.ui.components.GoldenVinylLogo
+import com.example.ui.components.NewYearLogo
+import com.example.util.NewYearSeasonPolicy
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.ThemeAccent
@@ -356,6 +358,7 @@ fun AppearanceScreen(
                                             BrandStyle.CLASSIC -> ClassicLoopifyLogo(size = 44.dp)
                                             BrandStyle.AURORA_PULSE -> AuroraPulseLogo(size = 44.dp)
                                             BrandStyle.GOLDEN_VINYL -> GoldenVinylLogo(size = 44.dp)
+                                            BrandStyle.NEW_YEAR -> NewYearLogo(size = 44.dp)
                                         }
                                     }
                                 )
@@ -600,7 +603,7 @@ fun AppearanceScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BrandStyle.entries.forEach { style ->
+                                NewYearSeasonPolicy.availableStyles().forEach { style ->
                                     BrandStyleCard(
                                         title = style.displayName,
                                         subtitle = style.subtitle,
@@ -612,6 +615,7 @@ fun AppearanceScreen(
                                                 BrandStyle.CLASSIC -> ClassicLoopifyLogo(size = 44.dp)
                                                 BrandStyle.AURORA_PULSE -> AuroraPulseLogo(size = 44.dp)
                                                 BrandStyle.GOLDEN_VINYL -> GoldenVinylLogo(size = 44.dp)
+                                                BrandStyle.NEW_YEAR -> NewYearLogo(size = 44.dp)
                                             }
                                         },
                                         onPreviewClick = {

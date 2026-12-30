@@ -1,10 +1,10 @@
 {
-  "versionCode": 16,
-  "versionName": "2.5",
+  "versionCode": 17,
+  "versionName": "2.5.1",
   "releaseDate": "30/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18591854,
-  "sizeLabel": "17.7 MB",
-  "sha256": "c12abd347f77029506d9d795d39ba66ca6cab25e22514cab4e661966b5f1e2c0",
-  "changelog": "• New Year Gift Release (v2.5): stronger protection, smoother streaming, and improved call-recording discovery\n• Fixed Call Recordings detection across Samsung, Xiaomi/MIUI, Oppo/Realme/OnePlus, Vivo, Huawei, Infinix/Tecno, and popular third-party call recorder apps\n• Upgraded Dual Listen joiner playback with an adaptive jitter buffer, sequential reordering, underrun smoothing, and gentler drift sync — zero glitches while keeping host playback untouched\n• Strengthened app safety with bounded receive queues, duplicate range deduplication, strict peer sender checks, request cooldowns, and tighter file path & storage checks\n• Still 100% offline, zero ads, and ultra-light at 17.7 MB (arm64-v8a)"
+  "sizeBytes": 18622770,
+  "sizeLabel": "17.8 MB",
+  "sha256": "19dd3804d22aef8e56d4116015f1830a51837a01bb411a028951655a966d44d1",
+  "changelog": "• New Year 2027 Festive Edition (v2.5.1): matching circular New Year logo & celebratory opening animation with champagne-gold starbursts and firework ripples\n• Active by default on both fresh installs and updates through January 7, 2027 — automatically returns to the normal logo & opening starting January 8 (and can be changed anytime in Appearance → Logo & Opening)\n• Includes all v2.5 upgrades: Call Recordings discovery across major OEM & 3P recorder apps, glitch-free Dual Listen adaptive jitter buffer, and strengthened built-in security checks\n• Still 100% offline, zero ads, and ultra-light at 17.8 MB (arm64-v8a)"
 }

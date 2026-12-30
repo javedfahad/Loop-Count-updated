@@ -57,6 +57,10 @@ fun LoopifyLogo(
             modifier = modifier,
             size = size
         )
+        BrandStyle.NEW_YEAR -> NewYearLogo(
+            modifier = modifier,
+            size = size
+        )
     }
 }
 

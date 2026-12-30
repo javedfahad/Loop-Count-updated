@@ -43,6 +43,10 @@ enum class BrandStyle(
     GOLDEN_VINYL(
         displayName = "Golden Vinyl",
         subtitle = "Spinning hi-fi record with brushed gold tonearm"
+    ),
+    NEW_YEAR(
+        displayName = "New Year 2027",
+        subtitle = "Festive gold & starburst emblem • Auto-resets after Jan 7"
     )
 }
 
@@ -51,22 +55,49 @@ val LocalBrandStyle = staticCompositionLocalOf { BrandStyle.ENHANCED }
 object BrandPreferences {
     private const val PREFS_NAME = "tuny_branding_prefs"
     private const val KEY_BRAND_STYLE = "brand_style"
+    private const val KEY_NY2027_USER_OVERRIDDEN = "ny2027_user_overridden"
 
-    fun load(context: Context): BrandStyle {
+    /**
+     * Loads the user's underlying non-seasonal brand style preference.
+     */
+    fun loadNormalStyle(context: Context): BrandStyle {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_BRAND_STYLE, BrandStyle.ENHANCED.name)
-        return try {
+        val parsed = try {
             BrandStyle.valueOf(raw ?: BrandStyle.ENHANCED.name)
         } catch (_: IllegalArgumentException) {
             BrandStyle.ENHANCED
         }
+        return if (parsed == BrandStyle.NEW_YEAR) BrandStyle.ENHANCED else parsed
+    }
+
+    /**
+     * Loads the effective brand style, defaulting to [BrandStyle.NEW_YEAR] through Jan 7, 2027
+     * (for both fresh installs and upgrades) unless the user explicitly chose another style,
+     * and automatically reverting to [loadNormalStyle] after Jan 7, 2027.
+     */
+    fun load(context: Context): BrandStyle {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val normalStyle = loadNormalStyle(context)
+        val userOverrode = prefs.getBoolean(KEY_NY2027_USER_OVERRIDDEN, false)
+        return com.example.util.NewYearSeasonPolicy.resolveEffectiveStyle(
+            savedNormalStyle = normalStyle,
+            userOverrodeNewYear = userOverrode
+        )
     }
 
     fun save(context: Context, style: BrandStyle) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_BRAND_STYLE, style.name)
-            .apply()
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        if (style == BrandStyle.NEW_YEAR) {
+            // Keep the user's previous normal style intact so Jan 8 reverts smoothly
+            editor.putBoolean(KEY_NY2027_USER_OVERRIDDEN, false)
+        } else {
+            editor.putString(KEY_BRAND_STYLE, style.name)
+            if (com.example.util.NewYearSeasonPolicy.isNewYearActive()) {
+                editor.putBoolean(KEY_NY2027_USER_OVERRIDDEN, true)
+            }
+        }
+        editor.apply()
     }
 }
 

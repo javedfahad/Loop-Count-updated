@@ -1,0 +1,59 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep celebratory midnight-royal background gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="44"
+                android:centerY="36"
+                android:gradientRadius="80">
+                <item android:offset="0" android:color="#FF3A1A57" />
+                <item android:offset="0.46" android:color="#FF180B30" />
+                <item android:offset="0.82" android:color="#FF090418" />
+                <item android:offset="1" android:color="#FF04020D" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm champagne-gold ambient corner bloom -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="76"
+                android:centerY="28"
+                android:gradientRadius="46">
+                <item android:offset="0" android:color="#42FFD76A" />
+                <item android:offset="0.48" android:color="#1AFF8C42" />
+                <item android:offset="1" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft festive magenta-cyan lower aura -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="30"
+                android:centerY="80"
+                android:gradientRadius="48">
+                <item android:offset="0" android:color="#3000F0E0" />
+                <item android:offset="0.55" android:color="#18FF3D7F" />
+                <item android:offset="1" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Distant soft celebratory stardust bokeh -->
+    <path android:pathData="M18,24m-2.0,0a2.0,2.0 0,1 1,4.0 0a2.0,2.0 0,1 1,-4.0 0" android:fillColor="#2EFFD76A" />
+    <path android:pathData="M88,22m-1.6,0a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0" android:fillColor="#2CFFF3C4" />
+    <path android:pathData="M90,78m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" android:fillColor="#2400F0E0" />
+    <path android:pathData="M19,82m-1.8,0a1.8,1.8 0,1 1,3.6 0a1.8,1.8 0,1 1,-3.6 0" android:fillColor="#2AFF3D7F" />
+</vector>

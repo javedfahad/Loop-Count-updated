@@ -65,6 +65,10 @@ fun SplashScreen(
             GoldenVinylSplashScreen(onSplashFinished = onSplashFinished)
             return
         }
+        BrandStyle.NEW_YEAR -> {
+            NewYearSplashScreen(onSplashFinished = onSplashFinished)
+            return
+        }
         BrandStyle.ENHANCED -> Unit
     }
 
