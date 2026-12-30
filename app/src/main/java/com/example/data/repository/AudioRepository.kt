@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import com.example.data.local.AppSettingsEntity
 import com.example.data.local.DeletedTrackEntity
@@ -164,9 +165,12 @@ class AudioRepository(
             e.printStackTrace()
         }
     }
-    // --- Load Audio Tracks from MediaStore ---
+    // --- Load Audio Tracks from MediaStore & Known Public Recording Folders ---
     suspend fun loadDeviceAudioTracks(): List<AudioTrack> = withContext(Dispatchers.IO) {
         val trackList = mutableListOf<AudioTrack>()
+        val seenIds = HashSet<Long>()
+        val seenPaths = HashSet<String>()
+        val seenSignatures = HashSet<String>()
         val deletedUris = try {
             dao.getDeletedTrackUrisSync().toSet()
         } catch (e: Exception) {
@@ -178,66 +182,95 @@ class AudioRepository(
             emptyMap()
         }
 
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.DATE_MODIFIED,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Audio.Media.RELATIVE_PATH
-            } else {
-                MediaStore.Audio.Media.DATA
+        fun registerSeen(id: Long?, rawAbsPath: String, folderName: String, fileName: String, sizeBytes: Long) {
+            if (id != null && id > 0L) seenIds.add(id)
+            val normalizedPath = normalizePathKey(rawAbsPath)
+            if (normalizedPath.isNotEmpty()) seenPaths.add(normalizedPath)
+            if (fileName.isNotBlank() && sizeBytes > 0L) {
+                seenSignatures.add("${folderName.lowercase()}|${fileName.lowercase()}|$sizeBytes")
             }
-        )
+        }
 
-        val selection = "${MediaStore.Audio.Media.DURATION} >= 500" // ignore ultra short sounds < 0.5s
+        fun isAlreadySeen(id: Long?, rawAbsPath: String, folderName: String, fileName: String, sizeBytes: Long): Boolean {
+            if (id != null && id > 0L && id in seenIds) return true
+            val normalizedPath = normalizePathKey(rawAbsPath)
+            if (normalizedPath.isNotEmpty() && normalizedPath in seenPaths) return true
+            if (fileName.isNotBlank() && sizeBytes > 0L) {
+                if ("${folderName.lowercase()}|${fileName.lowercase()}|$sizeBytes" in seenSignatures) return true
+            }
+            return false
+        }
+
+        // Pass 1: MediaStore.Audio (includes rows where DURATION is NULL or 0 — common for .amr/.3gp/.m4a call recordings)
+        val audioProjection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(MediaStore.Audio.Media.DATE_MODIFIED)
+            add(MediaStore.Audio.Media.DATA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(MediaStore.Audio.Media.IS_RECORDING)
+            }
+        }.toTypedArray()
+
+        val selection = "${MediaStore.Audio.Media.DURATION} >= 500 OR ${MediaStore.Audio.Media.DURATION} IS NULL OR ${MediaStore.Audio.Media.DURATION} = 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
         try {
-            val cursor = context.contentResolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                selection,
-                null,
-                sortOrder
+            val cursor = queryMediaStoreSafe(
+                uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection = audioProjection,
+                selection = selection,
+                sortOrder = sortOrder
             )
 
             cursor?.use {
-                val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val durationCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                val albumIdCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val idCol = it.getColumnIndex(MediaStore.Audio.Media._ID)
+                val titleCol = it.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val displayNameCol = it.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val artistCol = it.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val albumCol = it.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val durationCol = it.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                val albumIdCol = it.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+                val sizeCol = it.getColumnIndex(MediaStore.Audio.Media.SIZE)
                 val dateAddedCol = it.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                 val dateModifiedCol = it.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
-                val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val dataCol = it.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     it.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
-                } else {
-                    it.getColumnIndex(MediaStore.Audio.Media.DATA)
-                }
+                } else -1
+                val isRecordingCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    it.getColumnIndex(MediaStore.Audio.Media.IS_RECORDING)
+                } else -1
 
                 while (it.moveToNext()) {
+                    if (idCol == -1) continue
                     val id = it.getLong(idCol)
-                    val rawTitle = it.getString(titleCol) ?: ""
-                    val rawArtist = it.getString(artistCol) ?: ""
-                    val rawAlbum = it.getString(albumCol) ?: ""
-                    val duration = it.getLong(durationCol)
-                    val albumId = it.getLong(albumIdCol)
-                    val rawDateAdded = if (dateAddedCol != -1) it.getLong(dateAddedCol) else 0L
-                    val rawDateModified = if (dateModifiedCol != -1) it.getLong(dateModifiedCol) else 0L
-                    val dateAdded = when {
-                        rawDateAdded > 0 && rawDateModified > 0 -> maxOf(rawDateAdded, rawDateModified)
-                        rawDateAdded > 0 -> rawDateAdded
-                        rawDateModified > 0 -> rawDateModified
-                        else -> id.coerceAtLeast(0L)
-                    }
-                    val rawPath = if (pathCol != -1) it.getString(pathCol) ?: "" else ""
+                    val duration = if (durationCol != -1 && !it.isNull(durationCol)) it.getLong(durationCol) else 0L
+                    if (duration in 1L..499L) continue // skip ultra-short UI blips (< 0.5s)
 
+                    val rawTitle = if (titleCol != -1) it.getString(titleCol) ?: "" else ""
+                    val rawDisplayName = if (displayNameCol != -1) it.getString(displayNameCol) ?: "" else ""
+                    val rawArtist = if (artistCol != -1) it.getString(artistCol) ?: "" else ""
+                    val rawAlbum = if (albumCol != -1) it.getString(albumCol) ?: "" else ""
+                    val albumId = if (albumIdCol != -1 && !it.isNull(albumIdCol)) it.getLong(albumIdCol) else 0L
+                    val sizeBytes = if (sizeCol != -1 && !it.isNull(sizeCol)) it.getLong(sizeCol) else 0L
+                    val rawDateAdded = if (dateAddedCol != -1 && !it.isNull(dateAddedCol)) it.getLong(dateAddedCol) else 0L
+                    val rawDateModified = if (dateModifiedCol != -1 && !it.isNull(dateModifiedCol)) it.getLong(dateModifiedCol) else 0L
+                    val rawDataPath = if (dataCol != -1) it.getString(dataCol) ?: "" else ""
+                    val rawRelPath = if (relPathCol != -1) it.getString(relPathCol) ?: "" else ""
+                    val isMediaStoreRecording = isRecordingCol != -1 && !it.isNull(isRecordingCol) && it.getInt(isRecordingCol) == 1
+
+                    val dateAdded = resolveBestDate(rawDateAdded, rawDateModified, id)
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         id
@@ -247,21 +280,34 @@ class AudioRepository(
                         continue
                     }
 
-                    val folderName = extractFolderName(rawPath)
-
-                    val defaultTitle = if (rawTitle.isBlank()) {
-                        "Audio $id"
+                    val bestPath = when {
+                        rawDataPath.isNotBlank() -> rawDataPath
+                        rawRelPath.isNotBlank() -> rawRelPath
+                        else -> ""
+                    }
+                    val folderSourcePath = if (rawDataPath.isNotBlank()) {
+                        File(rawDataPath).parent ?: rawRelPath.ifBlank { rawDataPath }
                     } else {
-                        rawTitle
+                        rawRelPath
+                    }
+                    val folderName = extractFolderName(folderSourcePath)
+                    val fileName = rawDisplayName.ifBlank {
+                        if (rawDataPath.isNotBlank()) File(rawDataPath).name else ""
+                    }
+
+                    val defaultTitle = when {
+                        rawTitle.isNotBlank() -> rawTitle
+                        fileName.isNotBlank() -> stripAudioExtension(fileName)
+                        else -> "Audio $id"
                     }
                     val title = customNames[contentUri.toString()] ?: defaultTitle
-
                     val artist = if (rawArtist.isBlank() || rawArtist.equals("<unknown>", ignoreCase = true)) {
                         "Unknown Artist"
                     } else {
                         rawArtist
                     }
 
+                    registerSeen(id, rawDataPath, folderName, fileName, sizeBytes)
                     trackList.add(
                         AudioTrack(
                             id = id,
@@ -273,7 +319,9 @@ class AudioRepository(
                             folderName = folderName,
                             albumId = albumId,
                             dateAdded = dateAdded,
-                            relativePath = rawPath
+                            relativePath = bestPath,
+                            fileName = fileName,
+                            isMediaStoreRecording = isMediaStoreRecording
                         )
                     )
                 }
@@ -281,6 +329,24 @@ class AudioRepository(
         } catch (e: Exception) {
             e.printStackTrace()
         }
+
+        // Pass 2: MediaStore.Files fallback for call/voice recordings indexed as non-audio MIME types or MEDIA_TYPE_NONE/VIDEO (e.g., .amr, .awb, .3gp, .3ga, .opus)
+        scanMediaStoreFilesForRecordings(
+            trackList = trackList,
+            deletedUris = deletedUris,
+            customNames = customNames,
+            isAlreadySeen = ::isAlreadySeen,
+            registerSeen = ::registerSeen
+        )
+
+        // Pass 3: Safe direct scan of well-known public OEM & 3P recording directories (catches unindexed files or .nomedia folders where OS allows access)
+        scanKnownRecordingDirectories(
+            trackList = trackList,
+            deletedUris = deletedUris,
+            customNames = customNames,
+            isAlreadySeen = ::isAlreadySeen,
+            registerSeen = ::registerSeen
+        )
 
         // Include built-in demo tracks if not explicitly deleted
         try {
@@ -299,15 +365,353 @@ class AudioRepository(
         trackList
     }
 
+    private fun queryMediaStoreSafe(
+        uri: Uri,
+        projection: Array<String>,
+        selection: String?,
+        sortOrder: String?
+    ) = try {
+        context.contentResolver.query(uri, projection, selection, null, sortOrder)
+    } catch (_: IllegalArgumentException) {
+        // Fallback without optional columns (e.g., IS_RECORDING / DURATION / DATA) on exotic OEM ROMs
+        val coreColumns = projection.filterNot { col ->
+            col == "is_recording" || col == MediaStore.Audio.Media.RELATIVE_PATH
+        }.toTypedArray()
+        try {
+            context.contentResolver.query(uri, coreColumns, null, null, sortOrder)
+        } catch (_: Exception) {
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun scanMediaStoreFilesForRecordings(
+        trackList: MutableList<AudioTrack>,
+        deletedUris: Set<String>,
+        customNames: Map<String, String>,
+        isAlreadySeen: (Long?, String, String, String, Long) -> Boolean,
+        registerSeen: (Long?, String, String, String, Long) -> Unit
+    ) {
+        val filesUri = MediaStore.Files.getContentUri("external")
+        val projection = buildList {
+            add(MediaStore.Files.FileColumns._ID)
+            add(MediaStore.Files.FileColumns.TITLE)
+            add(MediaStore.Files.FileColumns.DISPLAY_NAME)
+            add(MediaStore.Files.FileColumns.SIZE)
+            add(MediaStore.Files.FileColumns.DATE_ADDED)
+            add(MediaStore.Files.FileColumns.DATE_MODIFIED)
+            add(MediaStore.Files.FileColumns.MIME_TYPE)
+            add(MediaStore.Files.FileColumns.MEDIA_TYPE)
+            add(MediaStore.Files.FileColumns.DATA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Files.FileColumns.RELATIVE_PATH)
+                add(MediaStore.MediaColumns.DURATION)
+            }
+        }.toTypedArray()
+
+        val extClauses = FILES_AUDIO_EXTENSIONS.joinToString(" OR ") {
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%$it'"
+        }
+        val selection = "${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'audio/%' OR $extClauses"
+
+        try {
+            val cursor = queryMediaStoreSafe(
+                uri = filesUri,
+                projection = projection,
+                selection = selection,
+                sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+            )
+            cursor?.use {
+                val idCol = it.getColumnIndex(MediaStore.Files.FileColumns._ID)
+                val titleCol = it.getColumnIndex(MediaStore.Files.FileColumns.TITLE)
+                val displayNameCol = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val sizeCol = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                val dateAddedCol = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_ADDED)
+                val dateModifiedCol = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                val mimeCol = it.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
+                val mediaTypeCol = it.getColumnIndex(MediaStore.Files.FileColumns.MEDIA_TYPE)
+                val dataCol = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    it.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+                } else -1
+                val durationCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    it.getColumnIndex(MediaStore.MediaColumns.DURATION)
+                } else -1
+
+                while (it.moveToNext()) {
+                    if (idCol == -1) continue
+                    val id = it.getLong(idCol)
+                    val duration = if (durationCol != -1 && !it.isNull(durationCol)) it.getLong(durationCol) else 0L
+                    if (duration in 1L..499L) continue
+
+                    val sizeBytes = if (sizeCol != -1 && !it.isNull(sizeCol)) it.getLong(sizeCol) else 0L
+                    if (sizeBytes in 1L..256L) continue // skip tiny empty stub files
+
+                    val rawDisplayName = if (displayNameCol != -1) it.getString(displayNameCol) ?: "" else ""
+                    val rawDataPath = if (dataCol != -1) it.getString(dataCol) ?: "" else ""
+                    val rawRelPath = if (relPathCol != -1) it.getString(relPathCol) ?: "" else ""
+                    val mimeType = if (mimeCol != -1) (it.getString(mimeCol) ?: "").lowercase() else ""
+                    val mediaType = if (mediaTypeCol != -1 && !it.isNull(mediaTypeCol)) {
+                        it.getInt(mediaTypeCol)
+                    } else MediaStore.Files.FileColumns.MEDIA_TYPE_NONE
+
+                    val fileName = rawDisplayName.ifBlank {
+                        if (rawDataPath.isNotBlank()) File(rawDataPath).name else ""
+                    }
+                    val bestPath = if (rawDataPath.isNotBlank()) rawDataPath else rawRelPath
+                    if (!isAudioCandidate(fileName, bestPath, mimeType)) continue
+
+                    val folderSourcePath = if (rawDataPath.isNotBlank()) {
+                        File(rawDataPath).parent ?: rawRelPath.ifBlank { rawDataPath }
+                    } else {
+                        rawRelPath
+                    }
+                    val folderName = extractFolderName(folderSourcePath)
+                    if (isAlreadySeen(id, rawDataPath, folderName, fileName, sizeBytes)) continue
+
+                    val targetUriBase = if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO) {
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    } else {
+                        filesUri
+                    }
+                    val contentUri = ContentUris.withAppendedId(targetUriBase, id)
+                    if (deletedUris.contains(contentUri.toString())) continue
+
+                    val rawTitle = if (titleCol != -1) it.getString(titleCol) ?: "" else ""
+                    val rawDateAdded = if (dateAddedCol != -1 && !it.isNull(dateAddedCol)) it.getLong(dateAddedCol) else 0L
+                    val rawDateModified = if (dateModifiedCol != -1 && !it.isNull(dateModifiedCol)) it.getLong(dateModifiedCol) else 0L
+                    val dateAdded = resolveBestDate(rawDateAdded, rawDateModified, id)
+
+                    val defaultTitle = when {
+                        rawTitle.isNotBlank() -> rawTitle
+                        fileName.isNotBlank() -> stripAudioExtension(fileName)
+                        else -> "Recording $id"
+                    }
+                    val title = customNames[contentUri.toString()] ?: defaultTitle
+
+                    registerSeen(id, rawDataPath, folderName, fileName, sizeBytes)
+                    trackList.add(
+                        AudioTrack(
+                            id = id,
+                            uri = contentUri,
+                            title = title,
+                            artist = "Unknown Artist",
+                            album = "",
+                            durationMs = duration,
+                            folderName = folderName,
+                            albumId = 0L,
+                            dateAdded = dateAdded,
+                            relativePath = bestPath,
+                            fileName = fileName,
+                            isMediaStoreRecording = false
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun scanKnownRecordingDirectories(
+        trackList: MutableList<AudioTrack>,
+        deletedUris: Set<String>,
+        customNames: Map<String, String>,
+        isAlreadySeen: (Long?, String, String, String, Long) -> Boolean,
+        registerSeen: (Long?, String, String, String, Long) -> Unit
+    ) {
+        val storageRoots = LinkedHashSet<File>()
+        try {
+            Environment.getExternalStorageDirectory()?.let { root ->
+                if (root.exists()) storageRoots.add(root)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            context.getExternalFilesDirs(null)?.forEach { appDir ->
+                // Climb from <volume>/Android/data/<pkg>/files up to <volume>
+                var cursor = appDir
+                repeat(4) { cursor = cursor?.parentFile }
+                if (cursor != null && cursor!!.exists()) {
+                    storageRoots.add(cursor!!)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        val visitedDirs = HashSet<String>()
+        var syntheticId = -1L
+
+        fun walkDir(dir: File, rootCanonicalPrefix: String, depth: Int) {
+            if (depth > 4) return
+            val canonical = try { dir.canonicalPath } catch (_: Exception) { return }
+            val canonicalWithSep = canonical + File.separator
+            if (canonical != rootCanonicalPrefix.trimEnd(File.separatorChar) && !canonicalWithSep.startsWith(rootCanonicalPrefix)) {
+                return
+            }
+            if (!visitedDirs.add(canonical)) return
+            val entries = try { dir.listFiles() } catch (_: Exception) { null } ?: return
+
+            for (entry in entries) {
+                if (entry.isDirectory) {
+                    if (!entry.name.startsWith(".")) {
+                        walkDir(entry, rootCanonicalPrefix, depth + 1)
+                    }
+                    continue
+                }
+                if (!entry.isFile || entry.length() <= 256L) continue
+                val entryCanonical = try { entry.canonicalPath } catch (_: Exception) { continue }
+                if (!entryCanonical.startsWith(rootCanonicalPrefix)) continue
+                val fileName = entry.name
+                val absPath = entry.absolutePath
+                if (!isAudioCandidate(fileName, absPath, mimeType = "")) continue
+
+                val folderName = extractFolderName(entry.parent ?: "")
+                val sizeBytes = entry.length()
+                if (isAlreadySeen(null, absPath, folderName, fileName, sizeBytes)) continue
+
+                val fileUri = Uri.fromFile(entry)
+                if (deletedUris.contains(fileUri.toString())) continue
+
+                val defaultTitle = stripAudioExtension(fileName).ifBlank { fileName }
+                val title = customNames[fileUri.toString()] ?: defaultTitle
+                val dateAddedSec = (entry.lastModified() / 1000L).coerceAtLeast(0L)
+                val id = absPath.hashCode().toLong().let { if (it == 0L) syntheticId-- else -kotlin.math.abs(it) }
+
+                registerSeen(null, absPath, folderName, fileName, sizeBytes)
+                trackList.add(
+                    AudioTrack(
+                        id = id,
+                        uri = fileUri,
+                        title = title,
+                        artist = "Unknown Artist",
+                        album = "",
+                        durationMs = 0L,
+                        folderName = folderName,
+                        albumId = 0L,
+                        dateAdded = dateAddedSec,
+                        relativePath = absPath,
+                        fileName = fileName,
+                        isMediaStoreRecording = false
+                    )
+                )
+            }
+        }
+
+        for (root in storageRoots) {
+            val rootCanonical = try { root.canonicalPath } catch (_: Exception) { continue }
+            val rootPrefix = if (rootCanonical.endsWith(File.separator)) rootCanonical else rootCanonical + File.separator
+            for (relDir in KNOWN_RECORDING_DIRS) {
+                val target = File(root, relDir)
+                if (target.exists() && target.isDirectory) {
+                    try {
+                        walkDir(target, rootPrefix, 0)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolveBestDate(rawDateAdded: Long, rawDateModified: Long, fallbackId: Long): Long {
+        return when {
+            rawDateAdded > 0 && rawDateModified > 0 -> maxOf(rawDateAdded, rawDateModified)
+            rawDateAdded > 0 -> rawDateAdded
+            rawDateModified > 0 -> rawDateModified
+            else -> fallbackId.coerceAtLeast(0L)
+        }
+    }
+
+    private fun normalizePathKey(path: String): String {
+        if (path.isBlank()) return ""
+        return path.replace('\\', '/').trim().lowercase()
+    }
+
+    private fun stripAudioExtension(fileName: String): String {
+        val dot = fileName.lastIndexOf('.')
+        return if (dot > 0) fileName.substring(0, dot) else fileName
+    }
+
+    private fun isAudioCandidate(fileName: String, fullPath: String, mimeType: String): Boolean {
+        val lowerName = fileName.lowercase()
+        val lowerPath = fullPath.replace('\\', '/').lowercase()
+        if (mimeType.startsWith("audio/")) return true
+        if (STRICT_AUDIO_EXTENSIONS.any { lowerName.endsWith(it) }) return true
+        if (lowerName.endsWith(".3gp") || lowerName.endsWith(".3gpp")) {
+            val combined = "$lowerPath $lowerName"
+            return RECORDING_CONTAINER_CUES.any { combined.contains(it) }
+        }
+        return false
+    }
+
     private fun extractFolderName(path: String): String {
         if (path.isBlank()) return "Internal Storage"
-        val trimmed = path.trimEnd('/')
-        val lastSlash = trimmed.lastIndexOf('/')
-        return if (lastSlash >= 0) {
-            trimmed.substring(lastSlash + 1)
-        } else {
-            trimmed.ifBlank { "Music" }
+        val normalized = path.replace('\\', '/').trimEnd('/')
+        val lastSlash = normalized.lastIndexOf('/')
+        val lastSegment = if (lastSlash >= 0) normalized.substring(lastSlash + 1) else normalized
+        val looksLikeFile = STRICT_AUDIO_EXTENSIONS.any { lastSegment.lowercase().endsWith(it) } ||
+            lastSegment.lowercase().endsWith(".3gp") ||
+            lastSegment.lowercase().endsWith(".3gpp")
+        if (looksLikeFile && lastSlash > 0) {
+            val parent = normalized.substring(0, lastSlash).trimEnd('/')
+            val parentSlash = parent.lastIndexOf('/')
+            return if (parentSlash >= 0) parent.substring(parentSlash + 1) else parent.ifBlank { "Music" }
         }
+        return lastSegment.ifBlank { "Music" }
+    }
+
+    companion object {
+        private val STRICT_AUDIO_EXTENSIONS = listOf(
+            ".mp3", ".m4a", ".aac", ".amr", ".awb", ".3ga", ".wav", ".ogg",
+            ".oga", ".opus", ".flac", ".wma", ".mka", ".caf", ".spx", ".m4r", ".m4b"
+        )
+        private val FILES_AUDIO_EXTENSIONS = STRICT_AUDIO_EXTENSIONS + listOf(".3gp", ".3gpp")
+        private val RECORDING_CONTAINER_CUES = listOf(
+            "call", "rec", "record", "voice", "phone", "sound", "audio",
+            "acr", "cube", "talker", "boldbeast", "bcr", "truecaller",
+            "incoming", "outgoing", "ptt", "memo", "miui", "coloros"
+        )
+        private val KNOWN_RECORDING_DIRS = listOf(
+            "Recordings",
+            "Music/Recordings",
+            "Sounds",
+            "Call",
+            "Calls",
+            "CallRecord",
+            "CallRecords",
+            "CallRecordings",
+            "Call Recording",
+            "Call Recordings",
+            "Record",
+            "PhoneRecord",
+            "PhoneRecords",
+            "MIUI/sound_recorder",
+            "ColorOS/Recordings",
+            "CubeCallRecorder",
+            "Recorder",
+            "AudioRecorder",
+            "VoiceRecorder",
+            "SoundRecorder",
+            "Audio",
+            "MyRecordings",
+            "ACR",
+            "ACRCalls",
+            "ACRPhone",
+            "Boldbeast",
+            "CallU",
+            "TalkerACR",
+            "Truecaller",
+            "BCR",
+            "WhatsApp/Media/WhatsApp Voice Notes",
+            "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes",
+            "WhatsApp/Media/WhatsApp Audio",
+            "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio",
+            "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Voice Notes",
+            "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Audio",
+            "Telegram/Telegram Audio",
+            "Telegram/Telegram Documents"
+        )
     }
 
     private val deviceFolderOrderPrefs by lazy {

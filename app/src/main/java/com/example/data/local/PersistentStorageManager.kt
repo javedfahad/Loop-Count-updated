@@ -151,10 +151,13 @@ class PersistentStorageManager(private val context: Context) {
 
                 for (i in 0 until jsonArray.length()) {
                     val obj = jsonArray.getJSONObject(i)
+                    val trackUriStr = obj.getString("trackUri")
+                    val scheme = Uri.parse(trackUriStr).scheme?.lowercase()
+                    if (scheme != "content" && scheme != "file") continue
                     list.add(
                         FolderPositionEntity(
                             folderKey = obj.getString("folderKey"),
-                            trackUri = obj.getString("trackUri"),
+                            trackUri = trackUriStr,
                             trackTitle = obj.optString("trackTitle", ""),
                             positionMs = obj.optLong("positionMs", 0L),
                             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())

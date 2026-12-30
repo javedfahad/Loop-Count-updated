@@ -454,6 +454,11 @@ object AppUpdateManager {
     fun launchInstaller(context: Context, apkFile: File): Boolean {
         if (!apkFile.exists()) return false
         return try {
+            val updatesDir = File(context.cacheDir, UPDATES_SUBDIR)
+            val updatesCanonical = updatesDir.canonicalPath + File.separator
+            if (!apkFile.canonicalPath.startsWith(updatesCanonical)) {
+                return false
+            }
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",

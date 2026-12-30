@@ -23,6 +23,11 @@ class ProgressiveChunkDataSource(
     private var readPosition: Long = 0L
     private var bytesRemaining: Long = C.LENGTH_UNSET.toLong()
     private var opened: Boolean = false
+    private var lastPrefetchRequestMs: Long = 0L
+    private var lastPrefetchRequestOffset: Long = -1L
+
+    private val prefetchRunwayBytes: Long
+        get() = maxOf(buffer.segmentBytes * 2L, 128L * 1024L)
 
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
@@ -41,7 +46,7 @@ class ProgressiveChunkDataSource(
 
         // If ExoPlayer seeks into an un-buffered section, ask the host to prioritize it immediately.
         if (bytesRemaining > 0L && !buffer.hasRangeAt(readPosition, minBytes = 16 * 1024L)) {
-            onMissingRange?.invoke(buffer.trackSeq, readPosition)
+            maybeRequestMissingRange(readPosition, force = true)
         }
 
         opened = true
@@ -59,10 +64,16 @@ class ProgressiveChunkDataSource(
             minOf(length.toLong(), bytesRemaining).toInt()
         }
 
+        // Proactively ask host for the next unbuffered frontier before ExoPlayer runs dry.
+        val frontier = buffer.contiguousEndFrom(readPosition)
+        if (frontier < buffer.totalSize && (frontier - readPosition) < prefetchRunwayBytes) {
+            maybeRequestMissingRange(frontier, force = false)
+        }
+
         // Wait gently for network chunk arrival while keeping track switches instant via cancel().
         var retries = 0
-        while (retries < 4) {
-            val read = buffer.readAt(readPosition, target, offset, maxToRead, timeoutMs = 4_000L)
+        while (retries < MAX_WAIT_RETRIES) {
+            val read = buffer.readAt(readPosition, target, offset, maxToRead, timeoutMs = READ_TIMEOUT_MS)
             if (read > 0) {
                 readPosition += read
                 if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
@@ -75,10 +86,22 @@ class ProgressiveChunkDataSource(
                 return C.RESULT_END_OF_INPUT
             }
             // Timed out waiting on a missing range: ask host again for this exact offset.
-            onMissingRange?.invoke(buffer.trackSeq, readPosition)
+            maybeRequestMissingRange(readPosition, force = true)
             retries++
         }
         return C.RESULT_END_OF_INPUT
+    }
+
+    private fun maybeRequestMissingRange(byteOffset: Long, force: Boolean) {
+        val callback = onMissingRange ?: return
+        val now = System.currentTimeMillis()
+        val sameOffset = lastPrefetchRequestOffset == byteOffset
+        val elapsed = now - lastPrefetchRequestMs
+        if (!force && elapsed < PREFETCH_COOLDOWN_MS) return
+        if (sameOffset && elapsed < SAME_OFFSET_COOLDOWN_MS) return
+        lastPrefetchRequestMs = now
+        lastPrefetchRequestOffset = byteOffset
+        callback(buffer.trackSeq, byteOffset)
     }
 
     override fun getUri(): Uri? = uri
@@ -96,5 +119,12 @@ class ProgressiveChunkDataSource(
         private val onMissingRange: ((trackSeq: Long, byteOffset: Long) -> Unit)? = null
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource = ProgressiveChunkDataSource(buffer, onMissingRange)
+    }
+
+    companion object {
+        private const val READ_TIMEOUT_MS = 2_500L
+        private const val MAX_WAIT_RETRIES = 10
+        private const val PREFETCH_COOLDOWN_MS = 1_200L
+        private const val SAME_OFFSET_COOLDOWN_MS = 900L
     }
 }

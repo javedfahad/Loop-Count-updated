@@ -746,18 +746,24 @@ class AudioPlayerManager(
             .createMediaSource(mediaItem)
 
         player.setMediaSource(mediaSource)
-        player.playbackParameters = PlaybackParameters(_state.value.playbackSpeed)
+        val targetSpeed = _state.value.playbackSpeed
+        if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) >= 0.002f) {
+            player.playbackParameters = PlaybackParameters(targetSpeed)
+        }
         player.prepare()
         if (startPositionMs > 0L) {
             player.seekTo(startPositionMs)
         }
         player.playWhenReady = autoPlay
-        if (autoPlay) {
-            player.play()
-        } else {
-            player.pause()
-        }
     }
+
+    /** Exact live ExoPlayer position for low-jitter Dual Listen sync (read-only; safe for Host & Listener). */
+    fun getExactPositionMs(): Long =
+        exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: _state.value.currentPositionMs
+
+    /** True while ExoPlayer is actively buffering audio samples. */
+    fun isCurrentlyBuffering(): Boolean =
+        exoPlayer?.playbackState == Player.STATE_BUFFERING
 
     /** Idempotent remote play/pause without bouncing events back to the host. */
     fun setRemotePlaying(shouldPlay: Boolean) {
@@ -1217,29 +1223,36 @@ class AudioPlayerManager(
         val safeSpeed = speed.coerceIn(0.5f, 4.0f)
         _state.update { it.copy(playbackSpeed = safeSpeed) }
         exoPlayer?.let { player ->
-            player.playbackParameters = PlaybackParameters(safeSpeed)
+            if (kotlin.math.abs(player.playbackParameters.speed - safeSpeed) >= 0.002f) {
+                player.playbackParameters = PlaybackParameters(safeSpeed)
+            }
         }
     }
 
     /**
      * Imperceptible speed adjustment for Dual Listen phase-lock synchronization.
-     * Alters playback speed by a tiny fraction (e.g. 1.025x or 0.975x) without cutting audio.
+     * Skips redundant PlaybackParameters writes so SonicAudioProcessor never clicks or resets.
      */
     fun applyMicroSyncCorrection(multiplier: Float) {
         val baseSpeed = _state.value.playbackSpeed
         val target = (baseSpeed * multiplier).coerceIn(0.5f, 4.0f)
         exoPlayer?.let { player ->
-            player.playbackParameters = PlaybackParameters(target)
+            if (kotlin.math.abs(player.playbackParameters.speed - target) >= 0.002f) {
+                player.playbackParameters = PlaybackParameters(target)
+            }
         }
     }
 
     /**
      * Restores normal playback speed once phase-lock is achieved.
+     * Skips redundant PlaybackParameters writes so playback stays glitch-free.
      */
     fun resetMicroSyncCorrection() {
         val baseSpeed = _state.value.playbackSpeed
         exoPlayer?.let { player ->
-            player.playbackParameters = PlaybackParameters(baseSpeed)
+            if (kotlin.math.abs(player.playbackParameters.speed - baseSpeed) >= 0.002f) {
+                player.playbackParameters = PlaybackParameters(baseSpeed)
+            }
         }
     }
 

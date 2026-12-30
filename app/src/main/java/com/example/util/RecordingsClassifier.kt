@@ -60,10 +60,13 @@ data class RecordingAppGroup(
  */
 object RecordingsClassifier {
 
-    private val WA_DATE_REGEX = Regex("""\b(?:ptt|aud)[-_]?(\d{4})(\d{2})(\d{2})[-_]wa\d+""", RegexOption.IGNORE_CASE)
-    private val COMPACT_DATE_REGEX = Regex("""\b(20\d{2})(\d{2})(\d{2})[-_]?(\d{2})(\d{2})?\b""")
-    private val DASH_DATE_REGEX = Regex("""\b(20\d{2})[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])\b""")
-    private val WORD_SEPARATOR_REGEX = Regex("""[/\\_\-\.\s]+""")
+    private val WA_DATE_REGEX = Regex("""(?:^|[^a-zA-Z0-9])(?:ptt|aud)[-_]?(\d{4})(\d{2})(\d{2})[-_]wa\d+""", RegexOption.IGNORE_CASE)
+    private val COMPACT_DATE_REGEX = Regex("""(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[-_]?([0-2]\d)([0-5]\d)([0-5]\d)?)?(?!\d)""")
+    private val DASH_DATE_REGEX = Regex("""(?<!\d)(20\d{2})[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])(?!\d)""")
+    private val SHORT_YYMMDD_REGEX = Regex("""(?:^|[_\-\s])(2\d|3\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[-_][0-2]\d[0-5]\d(?:[0-5]\d)?(?!\d)""")
+    private val CALL_CONTACT_PAREN_REGEX = Regex("""\(\+?\d{7,15}\)""")
+    private val PREFIXED_PHONE_REGEX = Regex("""(?:^|[^0-9])(?:\+|00)\d{7,15}(?:[^0-9]|$)""")
+    private val WORD_SEPARATOR_REGEX = Regex("""[/\\_\-\.\s@()]+""")
 
     private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.getDefault())
     private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
@@ -75,14 +78,42 @@ object RecordingsClassifier {
         "whatsapp", "telegram", "imo", "viber", "signal", "messenger", "discord",
         "instagram", "snapchat", "wechat", "voice recorder", "sound recorder",
         "call recorder", "recorder", "voice note", "voice notes", "voicememo",
-        "call recording", "recordings", "sound_recorder", "voice_recorder"
+        "call recording", "recordings", "sound_recorder", "voice_recorder",
+        "call", "phone", "samsung", "xiaomi", "redmi", "poco", "miui", "hyperos",
+        "oppo", "vivo", "iqoo", "realme", "oneplus", "coloros", "oxygenos",
+        "huawei", "honor", "infinix", "tecno", "itel", "transsion", "motorola",
+        "pixel", "google", "dialer", "acr", "bcr", "cube", "talker", "boldbeast",
+        "truecaller", "skvalex", "sound", "voice", "memo", "audio", "record"
     )
     private val GENERIC_FOLDER_ALBUM_NAMES = setOf(
         "recordings", "recording", "voice recorder", "sound recorder", "sound_recorder",
         "sounds", "voice notes", "voicememos", "voice memos", "recorder",
         "whatsapp audio", "whatsapp voice notes", "whatsapp business audio",
-        "telegram audio", "call recordings", "calls", "download", "downloads",
-        "music", "audio", "internal storage"
+        "telegram audio", "call recordings", "call recording", "calls", "call",
+        "call record", "call records", "callrecord", "callrecords", "callrecordings",
+        "phone record", "phone records", "phonerecord", "phonerecords", "record",
+        "voice", "sound", "miui", "samsung", "xiaomi", "oppo", "vivo", "realme",
+        "oneplus", "huawei", "honor", "infinix", "tecno", "dialer", "acr", "bcr",
+        "download", "downloads", "music", "audio", "internal storage"
+    )
+    private val CALL_FOLDER_NAMES = setOf(
+        "call", "calls", "call rec", "call_rec", "callrec", "call record",
+        "call_record", "callrecord", "call-record", "call records", "call_records",
+        "callrecords", "call recording", "call_recording", "callrecording",
+        "call recordings", "call_recordings", "callrecordings", "phone record",
+        "phone_record", "phonerecord", "phone records", "phone_records",
+        "phonerecords", "phone_rec", "phonerec", "voice_call", "voice call",
+        "voicecall", "recorder_call", "calllog", "call log", "cubecallrecorder",
+        "cube acr", "cubeacr", "acr", "acrcalls", "acrphone", "boldbeast",
+        "skvalex", "talker", "talkeracr", "callu", "mycallrecorder",
+        "automaticcallrecorder", "callapp", "truecaller", "tapeacall", "bcr"
+    )
+    private val VOICE_RECORDER_FOLDER_NAMES = setOf(
+        "recordings", "recording", "record", "voice recorder", "voicerecorder",
+        "voice_record", "sound recorder", "soundrecorder", "sound_recorder",
+        "sound_record", "audio recorder", "audiorecorder", "voice notes",
+        "voicememos", "voice memos", "recorder", "myrecordings", "my recordings",
+        "easy voice recorder", "smart recorder"
     )
 
     /**
@@ -95,16 +126,17 @@ object RecordingsClassifier {
     ): RecordingSourceApp? {
         if (track.uri.toString() in userMarkedSongUris) return null
 
-        val rawPath = track.relativePath.lowercase(Locale.ROOT)
-        val rawFolder = track.folderName.lowercase(Locale.ROOT)
+        val rawPath = track.relativePath.replace('\\', '/').lowercase(Locale.ROOT)
+        val rawFolder = track.folderName.lowercase(Locale.ROOT).trim()
         val rawTitle = track.title.lowercase(Locale.ROOT)
+        val rawFileName = track.fileName.lowercase(Locale.ROOT)
         val rawUri = track.uri.toString().lowercase(Locale.ROOT)
-        val combined = "$rawPath $rawFolder $rawTitle"
+        val combined = "$rawPath $rawFolder $rawTitle $rawFileName"
         val tokens = combined.split(WORD_SEPARATOR_REGEX).filter { it.isNotBlank() }.toSet()
 
         // Never hide genuine music songs (tracks with real artist/album tags) unless they are
-        // explicitly voice notes or call recordings.
-        if (isLikelyMusicSong(track, rawPath, rawFolder, rawTitle, tokens)) {
+        // explicitly voice notes, call recordings, or marked as recordings by Android MediaStore.
+        if (isLikelyMusicSong(track, rawPath, rawFolder, rawTitle, rawFileName, tokens)) {
             return null
         }
 
@@ -115,6 +147,7 @@ object RecordingsClassifier {
 
             containsAny(combined, "whatsapp", "com.whatsapp") ||
                 WA_DATE_REGEX.containsMatchIn(rawTitle) ||
+                WA_DATE_REGEX.containsMatchIn(rawFileName) ||
                 WA_DATE_REGEX.containsMatchIn(rawUri) ->
                 RecordingSourceApp.WHATSAPP
 
@@ -150,13 +183,14 @@ object RecordingsClassifier {
             containsAny(combined, "wechat", "micromsg", "tencent") ->
                 RecordingSourceApp.WECHAT
 
-            isCallRecording(rawPath, rawFolder, rawTitle, tokens) ->
+            isCallRecording(rawPath, rawFolder, rawTitle, rawFileName, tokens) ->
                 RecordingSourceApp.CALL_RECORDER
 
-            isVoiceRecorder(rawPath, rawFolder, rawTitle, tokens) ->
+            isVoiceRecorder(rawPath, rawFolder, rawTitle, rawFileName, tokens) ||
+                track.isMediaStoreRecording ->
                 RecordingSourceApp.VOICE_RECORDER
 
-            hasStrongGenericVoiceCue(rawTitle, rawPath) ->
+            hasStrongGenericVoiceCue(rawTitle, rawFileName, rawPath) ->
                 RecordingSourceApp.OTHER_RECORDINGS
 
             else -> null
@@ -268,15 +302,21 @@ object RecordingsClassifier {
         if (raw > 0L) {
             return if (raw > 10_000_000_000L) raw else raw * 1000L
         }
-        val title = track.title
-        WA_DATE_REGEX.find(title)?.let { m ->
-            return safeDateToMillis(m.groupValues[1], m.groupValues[2], m.groupValues[3], zoneId)
-        }
-        DASH_DATE_REGEX.find(title)?.let { m ->
-            return safeDateToMillis(m.groupValues[1], m.groupValues[2], m.groupValues[3], zoneId)
-        }
-        COMPACT_DATE_REGEX.find(title)?.let { m ->
-            return safeDateToMillis(m.groupValues[1], m.groupValues[2], m.groupValues[3], zoneId)
+        val candidates = listOf(track.title, track.fileName)
+        for (candidate in candidates) {
+            if (candidate.isBlank()) continue
+            WA_DATE_REGEX.find(candidate)?.let { m ->
+                return safeDateToMillis(m.groupValues[1], m.groupValues[2], m.groupValues[3], zoneId)
+            }
+            DASH_DATE_REGEX.find(candidate)?.let { m ->
+                return safeDateToMillis(m.groupValues[1], m.groupValues[2], m.groupValues[3], zoneId)
+            }
+            COMPACT_DATE_REGEX.find(candidate)?.let { m ->
+                return safeDateToMillis(m.groupValues[1], m.groupValues[2], m.groupValues[3], zoneId)
+            }
+            SHORT_YYMMDD_REGEX.find(candidate)?.let { m ->
+                return safeDateToMillis("20${m.groupValues[1]}", m.groupValues[2], m.groupValues[3], zoneId)
+            }
         }
         return 0L
     }
@@ -300,12 +340,88 @@ object RecordingsClassifier {
         rawPath: String,
         rawFolder: String,
         rawTitle: String,
+        rawFileName: String,
         tokens: Set<String>
     ): Boolean {
-        return containsAny(rawPath, "call recording", "call_rec", "callrecord", "cube acr", "calllog", "/calls/") ||
-            containsAny(rawFolder, "call recording", "call_rec", "callrecord", "calls") ||
-            containsAny(rawTitle, "call recording", "call_rec", "callrecord", "cubeacr") ||
-            ("call" in tokens && ("rec" in tokens || "recording" in tokens || "recordings" in tokens))
+        if (rawFolder in CALL_FOLDER_NAMES) return true
+
+        val hasCallPath = rawPath.startsWith("call/") ||
+            rawPath.startsWith("calls/") ||
+            rawPath.startsWith("acr/") ||
+            rawPath.startsWith("bcr/") ||
+            containsAny(
+                rawPath,
+                "/call/", "/calls/", "/acr/", "/bcr/",
+                "call_rec", "callrec", "call record", "call_record", "callrecord",
+                "call-record", "call recording", "call_recording", "callrecording",
+                "call-recording", "phonerecord", "phone_record", "phone record",
+                "phone_rec", "phonerec", "recorder_call", "voice_call", "voice call",
+                "calllog", "cube acr", "cubecallrecorder", "cube_call", "cubeacr",
+                "acrphone", "acrcalls", "acr_calls", "boldbeast", "skvalex",
+                "talker", "callu", "mycallrecorder", "automaticcallrecorder",
+                "automatic_call", "callapp", "truecaller", "tapeacall",
+                "miui/sound_recorder/call_rec", "sounds/callrecord",
+                "record/call", "recordings/call", "coloros/recordings/call"
+            )
+        if (hasCallPath) return true
+
+        val hasCallFolderSubstring = containsAny(
+            rawFolder,
+            "call recording", "call_recording", "call-recording", "callrecording",
+            "call_rec", "callrec", "callrecord", "call_record", "call-record",
+            "call record", "phonerecord", "phone_record", "phone record",
+            "phone_rec", "phonerec", "cubecallrecorder", "cube acr", "cubeacr",
+            "acrphone", "acrcalls", "boldbeast", "skvalex", "talker", "callu",
+            "truecaller", "tapeacall", "automaticcallrecorder", "callapp"
+        )
+        if (hasCallFolderSubstring) return true
+
+        if (matchesCallFileName(rawTitle) || matchesCallFileName(rawFileName)) return true
+
+        if ("call" in tokens && (
+                "rec" in tokens || "record" in tokens || "recording" in tokens ||
+                    "recordings" in tokens || "recorded" in tokens ||
+                    "incoming" in tokens || "outgoing" in tokens
+                )
+        ) {
+            return true
+        }
+
+        // Inside generic recorder folders, OEM dialers often save files named like
+        // "Call Dad", "Mom(00919876543210)_20261229.mp3", or "+919876543210_20261229.amr"
+        val inRecorderFolder = rawFolder in VOICE_RECORDER_FOLDER_NAMES ||
+            rawFolder == "sounds" ||
+            containsAny(rawPath, "recordings/", "record/", "sounds/", "sound_recorder", "voice_recorder", "coloros/recordings", "miui/sound_recorder")
+        if (inRecorderFolder) {
+            val names = "$rawTitle $rawFileName"
+            if (rawTitle.startsWith("call ") || rawFileName.startsWith("call ")) return true
+            if (CALL_CONTACT_PAREN_REGEX.containsMatchIn(names)) return true
+            if (PREFIXED_PHONE_REGEX.containsMatchIn(names)) return true
+        }
+
+        return false
+    }
+
+    private fun matchesCallFileName(name: String): Boolean {
+        if (name.isBlank()) return false
+        return containsAny(
+            name,
+            "call recording", "call_recording", "call-recording", "callrecording",
+            "call_rec", "callrec", "callrecord", "call_record", "call-record",
+            "phonerecord", "phone_record", "phone-record", "phone_rec",
+            "rec_call", "voice_call", "cubeacr", "cubecallrecorder",
+            "boldbeast", "skvalex", "truecaller", "tapeacall",
+            "talker_", "callu_"
+        ) ||
+            name.startsWith("call@") ||
+            name.startsWith("call_") ||
+            name.startsWith("call-") ||
+            name.startsWith("callrec") ||
+            name.startsWith("acr_") ||
+            name.startsWith("cube_") ||
+            name.startsWith("incoming_") ||
+            name.startsWith("outgoing_") ||
+            name.startsWith("tel_")
     }
 
     private fun isLikelyMusicSong(
@@ -313,9 +429,11 @@ object RecordingsClassifier {
         rawPath: String,
         rawFolder: String,
         rawTitle: String,
+        rawFileName: String,
         tokens: Set<String>
     ): Boolean {
-        if (isExplicitVoiceOrCall(rawPath, rawFolder, rawTitle, tokens)) return false
+        if (track.isMediaStoreRecording) return false
+        if (isExplicitVoiceOrCall(rawPath, rawFolder, rawTitle, rawFileName, tokens)) return false
         return hasRealArtistTag(track.artist) || hasRealAlbumTag(track.album)
     }
 
@@ -323,17 +441,32 @@ object RecordingsClassifier {
         rawPath: String,
         rawFolder: String,
         rawTitle: String,
+        rawFileName: String,
         tokens: Set<String>
     ): Boolean {
-        if (isCallRecording(rawPath, rawFolder, rawTitle, tokens)) return true
-        return rawPath.contains("/voice notes/") ||
-            rawPath.contains("/voicenotes/") ||
-            rawTitle.startsWith("ptt-") ||
-            rawTitle.startsWith("ptt_") ||
-            rawTitle.startsWith("voice_") ||
-            rawTitle.startsWith("rec_") ||
-            rawTitle.startsWith("recording_") ||
-            rawTitle.startsWith("recording ")
+        if (isCallRecording(rawPath, rawFolder, rawTitle, rawFileName, tokens)) return true
+        if (containsAny(
+                rawPath,
+                "/voice notes/", "/voicenotes/",
+                "miui/sound_recorder", "coloros/recordings",
+                "voice recorder", "sound recorder", "voicerecorder", "soundrecorder",
+                "audiorecorder", "audio recorder", "easy voice", "smart recorder",
+                "pixel recorder", "samsung voice", "cubecallrecorder",
+                "acrcalls", "acrphone", "boldbeast", "talker"
+            )
+        ) {
+            return true
+        }
+        return hasVoiceFilePrefix(rawTitle) || hasVoiceFilePrefix(rawFileName)
+    }
+
+    private fun hasVoiceFilePrefix(name: String): Boolean {
+        return name.startsWith("ptt-") ||
+            name.startsWith("ptt_") ||
+            name.startsWith("voice_") ||
+            name.startsWith("rec_") ||
+            name.startsWith("recording_") ||
+            name.startsWith("recording ")
     }
 
     private fun hasRealArtistTag(artist: String): Boolean {
@@ -355,35 +488,44 @@ object RecordingsClassifier {
         rawPath: String,
         rawFolder: String,
         rawTitle: String,
+        rawFileName: String,
         tokens: Set<String>
     ): Boolean {
         val inSoundsOnly = (rawPath.contains("sounds/") || rawFolder == "sounds") &&
-            !containsAny(rawPath, "voice recorder", "sound recorder", "recordings/", "sound_recorder", "voice_recorder", "miui/sound_recorder")
+            !containsAny(
+                rawPath,
+                "voice recorder", "sound recorder", "recordings/", "sound_recorder",
+                "voice_recorder", "miui/sound_recorder", "coloros/recordings",
+                "audiorecorder", "audio recorder", "voicerecorder", "soundrecorder"
+            )
         if (inSoundsOnly) {
-            return rawTitle.startsWith("voice_") ||
-                rawTitle.startsWith("rec_") ||
-                rawTitle.startsWith("recording_") ||
-                rawTitle.startsWith("recording ") ||
-                hasRecordingCue("$rawPath $rawTitle", tokens)
+            return hasVoiceFilePrefix(rawTitle) ||
+                hasVoiceFilePrefix(rawFileName) ||
+                hasRecordingCue("$rawPath $rawTitle $rawFileName", tokens)
         }
         return containsAny(
             rawPath,
-            "voice recorder", "sound recorder", "recordings/", "mi sound",
-            "easy voice", "samsung voice", "pixel recorder", "voice memo",
-            "voicememo", "voice notes", "audio_rec", "sound_recorder", "voice_recorder",
-            "miui/sound_recorder"
+            "voice recorder", "voicerecorder", "sound recorder", "soundrecorder",
+            "audio recorder", "audiorecorder", "recordings/", "record/",
+            "mi sound", "mi_sound", "miui/sound_recorder", "coloros/recordings",
+            "easy voice", "smart recorder", "hi-q", "recforge", "parrot",
+            "dolby on", "samsung voice", "pixel recorder", "voice memo",
+            "voicememo", "voice notes", "audio_rec", "sound_recorder",
+            "voice_recorder", "voice_record", "sound_record", "myrecordings",
+            "my recordings"
         ) ||
-            rawFolder in setOf("recordings", "recording", "voice recorder", "sound recorder", "sound_recorder", "voice notes", "voicememos", "voice memos", "recorder") ||
-            rawTitle.startsWith("voice_") ||
-            rawTitle.startsWith("rec_") ||
-            rawTitle.startsWith("recording_") ||
-            rawTitle.startsWith("recording ")
+            rawFolder in VOICE_RECORDER_FOLDER_NAMES ||
+            hasVoiceFilePrefix(rawTitle) ||
+            hasVoiceFilePrefix(rawFileName)
     }
 
-    private fun hasStrongGenericVoiceCue(rawTitle: String, rawPath: String): Boolean {
+    private fun hasStrongGenericVoiceCue(rawTitle: String, rawFileName: String, rawPath: String): Boolean {
         return rawTitle.startsWith("ptt-") ||
             rawTitle.startsWith("ptt_") ||
-            rawTitle.startsWith("aud-") && rawTitle.contains("-wa") ||
+            rawFileName.startsWith("ptt-") ||
+            rawFileName.startsWith("ptt_") ||
+            (rawTitle.startsWith("aud-") && rawTitle.contains("-wa")) ||
+            (rawFileName.startsWith("aud-") && rawFileName.contains("-wa")) ||
             rawPath.contains("/voice notes/") ||
             rawPath.contains("/voicenotes/")
     }

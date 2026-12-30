@@ -151,9 +151,25 @@ object RingtoneHelper {
     }
 
     private fun copySourceToFile(context: Context, sourceUri: Uri, destination: File) {
+        val allowedDir = File(context.cacheDir, "ringtones")
+        val allowedPrefix = allowedDir.canonicalPath + File.separator
+        if (!destination.canonicalPath.startsWith(allowedPrefix)) {
+            throw SecurityException("Destination path is outside allowed ringtone cache directory.")
+        }
+        val maxCopyBytes = 60L * 1024L * 1024L
+        var copied = 0L
         context.contentResolver.openInputStream(sourceUri)?.use { input ->
             FileOutputStream(destination).use { output ->
-                input.copyTo(output)
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    copied += read
+                    if (copied > maxCopyBytes) {
+                        throw IllegalStateException("Audio file exceeds ringtone size limit.")
+                    }
+                    output.write(buf, 0, read)
+                }
             }
         }
     }

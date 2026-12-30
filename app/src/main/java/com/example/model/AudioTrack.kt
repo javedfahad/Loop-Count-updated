@@ -15,7 +15,9 @@ data class AudioTrack(
     val folderName: String,
     val albumId: Long = 0L,
     val dateAdded: Long = 0L,
-    val relativePath: String = ""
+    val relativePath: String = "",
+    val fileName: String = "",
+    val isMediaStoreRecording: Boolean = false
 ) {
     val displayArtist: String
         get() = if (artist.isBlank() || artist.equals("<unknown>", ignoreCase = true)) "Unknown Artist" else artist

@@ -287,4 +287,48 @@ class ExtremeDeviceAndSecurityTest {
         assertFalse("Temp audiobook file must be deleted on leave", backing.exists())
         exec.shutdownNow()
     }
+
+    @Test
+    fun `jitter buffer coalescing range dedup and oversized control rejection protect memory`() {
+        val total = 120_000L
+        val jitter = AdaptiveJitterBuffer(trackSeq = 12L, totalSize = total, segmentBytes = 120_000L)
+        val f0 = AudioChunkFrame(12L, 0, 0L, total, false, ByteArray(40_000) { 1 })
+        val f1 = AudioChunkFrame(12L, 0, 40_000L, total, false, ByteArray(40_000) { 2 })
+        val subReplay = AudioChunkFrame(12L, 0, 10_000L, total, false, ByteArray(20_000) { 9 }) // entirely inside emitted [0, 40000)
+        val dupF1 = AudioChunkFrame(12L, 0, 40_000L, total, false, ByteArray(40_000) { 2 })
+
+        assertEquals(1, jitter.enqueue(f0, 1_000L).size)
+        assertEquals(1, jitter.enqueue(f1, 1_010L).size)
+        // Replayed sub-range inside already-emitted bytes must be silently dropped
+        assertTrue(jitter.enqueue(subReplay, 1_020L).isEmpty())
+        assertTrue(jitter.enqueue(dupF1, 1_030L).isEmpty())
+        assertEquals(0, jitter.pendingCount())
+
+        // Oversized JSON control packet (> 16 KB) must be rejected
+        val hugeJson = """{"t":"KICK","r":"${"X".repeat(20_000)}"}"""
+        assertNull(DualListenCodec.decode(hugeJson.toByteArray()))
+
+        // Incoming non-audio payloads disguised as generic stream must be rejected
+        assertFalse(
+            com.example.util.SupportedAudioFormats.isAllowedIncomingAudio(
+                intentMimeType = "application/octet-stream",
+                resolverMimeType = null,
+                displayNameOrPath = "invoice.apk"
+            )
+        )
+        assertFalse(
+            com.example.util.SupportedAudioFormats.isAllowedIncomingAudio(
+                intentMimeType = "video/mp4",
+                resolverMimeType = "video/mp4",
+                displayNameOrPath = "clip.mp3"
+            )
+        )
+        assertTrue(
+            com.example.util.SupportedAudioFormats.isAllowedIncomingAudio(
+                intentMimeType = "application/octet-stream",
+                resolverMimeType = null,
+                displayNameOrPath = "call_recording.m4a"
+            )
+        )
+    }
 }

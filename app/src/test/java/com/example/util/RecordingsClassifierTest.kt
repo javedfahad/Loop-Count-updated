@@ -187,4 +187,187 @@ class RecordingsClassifierTest {
             RecordingsClassifier.filterLibraryTracks(listOf(untaggedInRecorder), userMarkedSongUris = overrides)
         )
     }
+
+    @Test
+    fun `detects call recordings across all major OEMs and third party apps`() {
+        val cases = listOf(
+            // Samsung with contact name in artist tag and zero duration
+            AudioTrack(
+                id = 401,
+                uri = TestUri("call_401"),
+                title = "Dad",
+                artist = "Dad",
+                album = "Call",
+                durationMs = 0L,
+                folderName = "Call",
+                relativePath = "Recordings/Call/",
+                fileName = "Call recording Dad_261229_140512.m4a"
+            ),
+            // Xiaomi / Redmi / HyperOS
+            AudioTrack(
+                id = 402,
+                uri = TestUri("call_402"),
+                title = "00923001234567",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 0L,
+                folderName = "call_rec",
+                relativePath = "/storage/emulated/0/MIUI/sound_recorder/call_rec/00923001234567(00923001234567)_20261229.mp3",
+                fileName = "00923001234567(00923001234567)_20261229.mp3"
+            ),
+            // Oppo / Realme / OnePlus (ColorOS)
+            AudioTrack(
+                id = 403,
+                uri = TestUri("call_403"),
+                title = "Mom",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 62_000L,
+                folderName = "Call Recordings",
+                relativePath = "Music/Recordings/Call Recordings/",
+                fileName = "Call@Mom.amr"
+            ),
+            // Huawei / Honor
+            AudioTrack(
+                id = 404,
+                uri = TestUri("call_404"),
+                title = "Mom_20261229",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 0L,
+                folderName = "CallRecord",
+                relativePath = "Sounds/CallRecord/",
+                fileName = "Mom_20261229.amr"
+            ),
+            // Infinix / Tecno / Itel
+            AudioTrack(
+                id = 405,
+                uri = TestUri("call_405"),
+                title = "Call_20261229",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 0L,
+                folderName = "PhoneRecord",
+                relativePath = "PhoneRecord/",
+                fileName = "Call_20261229.3gp"
+            ),
+            // Vivo / iQOO
+            AudioTrack(
+                id = 406,
+                uri = TestUri("call_406"),
+                title = "Dad_20261229",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 30_000L,
+                folderName = "Call",
+                relativePath = "Record/Call/",
+                fileName = "Dad_20261229.m4a"
+            ),
+            // Third-party call recorders
+            track(407, "All", folderName = "All", relativePath = "CubeCallRecorder/All/"),
+            track(408, "Clip", folderName = "ACRCalls", relativePath = "ACRCalls/"),
+            track(409, "Clip", folderName = "Boldbeast", relativePath = "Boldbeast/"),
+            track(410, "Clip", folderName = "Talker", relativePath = "Talker/"),
+            track(411, "Clip", folderName = "BCR", relativePath = "BCR/"),
+            track(412, "Clip", folderName = "Truecaller", relativePath = "Truecaller/"),
+            // Contact phone number inside generic Recordings folder
+            AudioTrack(
+                id = 413,
+                uri = TestUri("call_413"),
+                title = "Mom",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 20_000L,
+                folderName = "Recordings",
+                relativePath = "Recordings/",
+                fileName = "Mom(+919876543210)_20261229.m4a"
+            ),
+            // Clue strictly in DISPLAY_NAME while TITLE is generic
+            AudioTrack(
+                id = 414,
+                uri = TestUri("call_414"),
+                title = "Audio 42",
+                artist = "Unknown Artist",
+                album = "",
+                durationMs = 0L,
+                folderName = "Download",
+                relativePath = "Download/",
+                fileName = "Call recording Dad_20261229_140512.m4a"
+            )
+        )
+
+        for (case in cases) {
+            assertEquals(
+                "Expected CALL_RECORDER for ${case.relativePath} / ${case.fileName} / ${case.title}",
+                RecordingSourceApp.CALL_RECORDER,
+                RecordingsClassifier.classify(case)
+            )
+        }
+    }
+
+    @Test
+    fun `parses date from fileName when title has no date and detects MediaStore recording flag`() {
+        val callWithFileDate = AudioTrack(
+            id = 501,
+            uri = TestUri("call_501"),
+            title = "Dad",
+            artist = "Unknown Artist",
+            album = "",
+            durationMs = 0L,
+            folderName = "Call",
+            relativePath = "Recordings/Call/",
+            fileName = "Call recording Dad_20261224_140512.m4a",
+            dateAdded = 0L
+        )
+        val groups = RecordingsClassifier.groupRecordings(listOf(callWithFileDate), today = today, zoneId = zone)
+        assertEquals(1, groups.size)
+        assertEquals(RecordingSourceApp.CALL_RECORDER, groups[0].app)
+        assertEquals("Dec 24, 2026", groups[0].dateSections.first().label)
+
+        val flagOnly = AudioTrack(
+            id = 502,
+            uri = TestUri("rec_502"),
+            title = "Memo",
+            artist = "Unknown Artist",
+            album = "",
+            durationMs = 15_000L,
+            folderName = "CustomFolder",
+            relativePath = "CustomFolder/",
+            isMediaStoreRecording = true
+        )
+        assertEquals(RecordingSourceApp.VOICE_RECORDER, RecordingsClassifier.classify(flagOnly))
+    }
+
+    @Test
+    fun `does not confuse songs with call in title or timestamped voice notes`() {
+        assertNull(
+            RecordingsClassifier.classify(
+                track(601, "Call Me Maybe", folderName = "Music", relativePath = "Music/")
+            )
+        )
+        val timestampedMemo = AudioTrack(
+            id = 602,
+            uri = TestUri("memo_602"),
+            title = "20261229_140512",
+            artist = "Unknown Artist",
+            album = "",
+            durationMs = 12_000L,
+            folderName = "Recordings",
+            relativePath = "Recordings/",
+            fileName = "20261229_140512.m4a"
+        )
+        assertEquals(RecordingSourceApp.VOICE_RECORDER, RecordingsClassifier.classify(timestampedMemo))
+        assertEquals(
+            RecordingSourceApp.VOICE_RECORDER,
+            RecordingsClassifier.classify(track(603, "Meeting", folderName = "Record", relativePath = "Record/"))
+        )
+        assertEquals(
+            RecordingSourceApp.VOICE_RECORDER,
+            RecordingsClassifier.classify(track(604, "Note", folderName = "AudioRecorder", relativePath = "AudioRecorder/"))
+        )
+        assertEquals(
+            RecordingSourceApp.VOICE_RECORDER,
+            RecordingsClassifier.classify(track(605, "Note", folderName = "Smart Recorder", relativePath = "Smart Recorder/"))
+        )
+    }
 }

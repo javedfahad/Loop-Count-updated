@@ -1,10 +1,10 @@
 {
-  "versionCode": 15,
-  "versionName": "2.4",
+  "versionCode": 16,
+  "versionName": "2.5",
   "releaseDate": "30/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 18559086,
+  "sizeBytes": 18591854,
   "sizeLabel": "17.7 MB",
-  "sha256": "2ca1c202be952ef93e541e4c4bc87ee7cd87db7f5aab60026c5dbd8db42a44cf",
-  "changelog": "• Full Twin Color polish across the navigation drawer items & icons, all song titles, folder headers, folder names, icons, and Quick Play buttons\n• Fixed active tab switcher pill with a larger, smooth full-pill glossy highlight matched to your Twin Color mix ratio\n• Rebuilt Repeat Counter into a clean, symmetrical grid that aligns evenly on every screen size\n• Fixed Folder Timer (sleep mode) & bottom sheet dark mode text contrast and updated Select Songs to a clean tick icon\n• Smarter Recordings detection keeps real music songs in your library, plus a one-tap Move to Songs button on every recording card\n• Hidden source domain wording inside the app update dialog & drawer, and stayed ultra-light at 17.7 MB (arm64-v8a)"
+  "sha256": "c12abd347f77029506d9d795d39ba66ca6cab25e22514cab4e661966b5f1e2c0",
+  "changelog": "• New Year Gift Release (v2.5): stronger protection, smoother streaming, and improved call-recording discovery\n• Fixed Call Recordings detection across Samsung, Xiaomi/MIUI, Oppo/Realme/OnePlus, Vivo, Huawei, Infinix/Tecno, and popular third-party call recorder apps\n• Upgraded Dual Listen joiner playback with an adaptive jitter buffer, sequential reordering, underrun smoothing, and gentler drift sync — zero glitches while keeping host playback untouched\n• Strengthened app safety with bounded receive queues, duplicate range deduplication, strict peer sender checks, request cooldowns, and tighter file path & storage checks\n• Still 100% offline, zero ads, and ultra-light at 17.7 MB (arm64-v8a)"
 }

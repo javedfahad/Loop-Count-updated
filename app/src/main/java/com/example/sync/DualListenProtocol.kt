@@ -320,8 +320,11 @@ class ClockSyncEstimator(private val maxSamples: Int = 8) {
  * Decides how a Listener corrects playback drift against the Host.
  */
 object SyncDriftController {
-    const val IN_SYNC_THRESHOLD_MS = 55L
+    const val IN_SYNC_THRESHOLD_MS = 70L
+    const val IN_SYNC_EXIT_MS = 85L
+    const val IN_SYNC_RELEASE_MS = 35L
     const val HARD_SEEK_THRESHOLD_MS = 380L
+    const val EXTREME_SEEK_THRESHOLD_MS = 1_200L
 
     sealed class Action {
         data object InSync : Action()
@@ -358,14 +361,80 @@ object SyncDriftController {
         return when {
             absDiff <= IN_SYNC_THRESHOLD_MS -> Action.InSync
             absDiff >= HARD_SEEK_THRESHOLD_MS -> Action.HardSeek(expectedHostPositionMs.coerceAtLeast(0L))
-            diff > 0L -> Action.MicroAdjust(1.035f) // gently catch up
-            else -> Action.MicroAdjust(0.965f)      // gently slow down
+            else -> Action.MicroAdjust(computeSmoothMultiplier(diff))
         }
+    }
+
+    internal fun computeSmoothMultiplier(diffMs: Long): Float {
+        // Gentle proportional rate tweak (0.8% .. 2.2%) instead of abrupt 3.5% jumps.
+        val magnitude = (abs(diffMs).toFloat() / 320f).coerceIn(0f, 1f)
+        val delta = 0.008f + (0.014f * magnitude)
+        return if (diffMs > 0L) 1.0f + delta else 1.0f - delta
     }
 
     private fun clampPosition(posMs: Long, durationMs: Long): Long {
         val safePos = posMs.coerceAtLeast(0L)
         return if (durationMs > 0L) safePos.coerceAtMost(durationMs) else safePos
+    }
+}
+
+/**
+ * Stateful listener-side drift filter adding hysteresis and hard-seek debouncing
+ * so transient Wi-Fi/BT jitter spikes never cause audible seeks or speed oscillation.
+ */
+class SyncDriftFilter {
+    private var isAdjusting: Boolean = false
+    private var consecutiveLargeDrift: Int = 0
+
+    fun evaluateSmoothed(
+        localPositionMs: Long,
+        expectedHostPositionMs: Long,
+        isPlaying: Boolean
+    ): SyncDriftController.Action {
+        if (!isPlaying) {
+            isAdjusting = false
+            consecutiveLargeDrift = 0
+            return SyncDriftController.evaluate(localPositionMs, expectedHostPositionMs, isPlaying = false)
+        }
+
+        val diff = expectedHostPositionMs - localPositionMs
+        val absDiff = abs(diff)
+
+        // Immediate hard seek only for genuinely huge jumps (e.g., missed host seek/stall).
+        if (absDiff >= SyncDriftController.EXTREME_SEEK_THRESHOLD_MS) {
+            reset()
+            return SyncDriftController.Action.HardSeek(expectedHostPositionMs.coerceAtLeast(0L))
+        }
+
+        // Require 2 consecutive large-drift samples before issuing a mid-song hard seek.
+        if (absDiff >= SyncDriftController.HARD_SEEK_THRESHOLD_MS) {
+            consecutiveLargeDrift += 1
+            if (consecutiveLargeDrift >= 2) {
+                reset()
+                return SyncDriftController.Action.HardSeek(expectedHostPositionMs.coerceAtLeast(0L))
+            }
+            isAdjusting = true
+            return SyncDriftController.Action.MicroAdjust(SyncDriftController.computeSmoothMultiplier(diff))
+        }
+
+        consecutiveLargeDrift = 0
+        val threshold = if (isAdjusting) {
+            SyncDriftController.IN_SYNC_RELEASE_MS
+        } else {
+            SyncDriftController.IN_SYNC_EXIT_MS
+        }
+        return if (absDiff <= threshold) {
+            isAdjusting = false
+            SyncDriftController.Action.InSync
+        } else {
+            isAdjusting = true
+            SyncDriftController.Action.MicroAdjust(SyncDriftController.computeSmoothMultiplier(diff))
+        }
+    }
+
+    fun reset() {
+        isAdjusting = false
+        consecutiveLargeDrift = 0
     }
 }
 

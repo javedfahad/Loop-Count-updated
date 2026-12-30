@@ -3,10 +3,13 @@ package com.example.sync
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.ArrayDeque
+import java.util.TreeMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.math.abs
 
 /**
  * A single sub-packet belonging to a 5-second audio segment.
@@ -342,9 +345,245 @@ class SegmentStreamPlanner(
 }
 
 /**
+ * Thread-safe adaptive jitter buffer for incoming [AudioChunkFrame] packets.
+ *
+ * - Reorders out-of-order frames sequentially by byte offset and drops duplicates.
+ * - Estimates RFC 3550 EWMA inter-arrival jitter and smoothed throughput (bytes/sec).
+ * - Dynamically scales pre-buffer & rebuffer depth when network conditions fluctuate.
+ * - Releases stalled head frames after an adaptive grace window so playback never deadlocks.
+ */
+class AdaptiveJitterBuffer(
+    private val trackSeq: Long,
+    private val totalSize: Long,
+    private val segmentBytes: Long,
+    private val estimatedBitrateBytesPerSec: Long = 0L,
+    private val maxPendingFrames: Int = 64
+) {
+    private data class QueuedFrame(
+        val frame: AudioChunkFrame,
+        val enqueuedAtMs: Long
+    )
+
+    private val lock = ReentrantLock()
+    private val pendingByOffset = TreeMap<Long, QueuedFrame>()
+    private val seenRanges = ByteRangeSet()
+
+    private var expectedNextOffset: Long? = null
+    private var lastArrivalMs: Long = 0L
+    private var lastInterArrivalMs: Double = 0.0
+    private var smoothedJitterMs: Double = 0.0
+    private var smoothedThroughputBps: Double = 0.0
+    private var windowBytes: Long = 0L
+    private var windowStartMs: Long = 0L
+
+    /** Current smoothed RFC 3550 packet inter-arrival jitter in milliseconds. */
+    val jitterMs: Double
+        get() = lock.withLock { smoothedJitterMs }
+
+    /** Current smoothed arrival throughput in bytes/sec (0 if not enough samples yet). */
+    val throughputBytesPerSec: Double
+        get() = lock.withLock { smoothedThroughputBps }
+
+    /** Adaptive target bytes to buffer before starting playback. */
+    fun adaptiveInitialBufferBytes(): Long = lock.withLock {
+        computeTargetBytesLocked(multiplierBase = 1.0, maxSegments = 2.0)
+    }
+
+    /** Adaptive target runway bytes to accumulate after an underrun before resuming reads. */
+    fun adaptiveRebufferBytes(): Long = lock.withLock {
+        computeTargetBytesLocked(multiplierBase = 0.65, maxSegments = 1.5)
+    }
+
+    /** Adaptive reorder grace window before releasing past a missing packet gap. */
+    fun adaptiveReorderGraceMs(): Long = lock.withLock {
+        val dynamic = (50.0 + smoothedJitterMs * 2.5).toLong()
+        dynamic.coerceIn(MIN_REORDER_GRACE_MS, MAX_REORDER_GRACE_MS)
+    }
+
+    /** Recommended proactive prefetch runway ahead of the player's read cursor. */
+    fun prefetchRunwayBytes(): Long = lock.withLock {
+        val rebuffer = computeTargetBytesLocked(multiplierBase = 1.25, maxSegments = 2.5)
+        rebuffer.coerceAtLeast(segmentBytes.coerceAtLeast(AudioChunkCodec.MAX_DATA_BYTES.toLong()))
+    }
+
+    /**
+     * Inserts an incoming frame, updates jitter/throughput metrics, and returns
+     * all frames that are ready to be written sequentially in byte order.
+     */
+    fun enqueue(frame: AudioChunkFrame, nowMs: Long = System.currentTimeMillis()): List<AudioChunkFrame> {
+        if (frame.trackSeq != trackSeq || frame.totalSize != totalSize) return emptyList()
+        if (frame.data.isEmpty() || frame.offset < 0L || frame.offset + frame.data.size > totalSize) {
+            return emptyList()
+        }
+
+        lock.withLock {
+            // Update RFC 3550 EWMA jitter & throughput estimate
+            if (lastArrivalMs > 0L) {
+                val deltaMs = (nowMs - lastArrivalMs).coerceAtLeast(0L).toDouble()
+                if (deltaMs <= 2_500.0) {
+                    if (lastInterArrivalMs > 0.0) {
+                        val variation = abs(deltaMs - lastInterArrivalMs)
+                        smoothedJitterMs += (variation - smoothedJitterMs) / 8.0
+                    }
+                    lastInterArrivalMs = deltaMs
+                }
+            }
+            lastArrivalMs = nowMs
+
+            if (windowStartMs == 0L) {
+                windowStartMs = nowMs
+            }
+            windowBytes += frame.data.size.toLong()
+            val windowElapsedMs = nowMs - windowStartMs
+            if (windowElapsedMs >= THROUGHPUT_WINDOW_MS) {
+                val sampleBps = (windowBytes.toDouble() * 1000.0) / windowElapsedMs.toDouble()
+                smoothedThroughputBps = if (smoothedThroughputBps <= 0.0) {
+                    sampleBps
+                } else {
+                    smoothedThroughputBps * 0.65 + sampleBps * 0.35
+                }
+                windowBytes = 0L
+                windowStartMs = nowMs
+            }
+
+            // Drop exact duplicates already emitted or already queued
+            if (seenRanges.hasContiguous(frame.offset, frame.data.size.toLong()) || pendingByOffset.containsKey(frame.offset)) {
+                return drainReadyLocked(nowMs)
+            }
+
+            val expected = expectedNextOffset
+            val segmentStart = (frame.segmentIndex.toLong() * segmentBytes.coerceAtLeast(1L)).coerceIn(0L, totalSize)
+            // Segment jumps (e.g., header -> mid-song target segment or user seek) bypass
+            // reordering against the old segment cursor so playback starts immediately.
+            val isJump = expected != null && abs(frame.offset - expected) > segmentBytes.coerceAtLeast(1L)
+            if (isJump) {
+                val flushed = mutableListOf<AudioChunkFrame>()
+                while (pendingByOffset.isNotEmpty()) {
+                    val entry = pendingByOffset.pollFirstEntry() ?: break
+                    val f = entry.value.frame
+                    seenRanges.add(f.offset, f.offset + f.data.size)
+                    flushed.add(f)
+                }
+                expectedNextOffset = segmentStart
+                pendingByOffset[frame.offset] = QueuedFrame(frame, nowMs)
+                flushed.addAll(drainReadyLocked(nowMs))
+                return flushed
+            }
+
+            if (expected == null) {
+                expectedNextOffset = segmentStart
+            }
+            pendingByOffset[frame.offset] = QueuedFrame(frame, nowMs)
+            return drainReadyLocked(nowMs)
+        }
+    }
+
+    /** Drains any queued frames that are now ready or past their reorder grace deadline. */
+    fun flushExpired(nowMs: Long = System.currentTimeMillis()): List<AudioChunkFrame> = lock.withLock {
+        drainReadyLocked(nowMs)
+    }
+
+    /** Releases all remaining queued frames in ascending offset order. */
+    fun flushAll(): List<AudioChunkFrame> = lock.withLock {
+        val out = ArrayList<AudioChunkFrame>(pendingByOffset.size)
+        while (pendingByOffset.isNotEmpty()) {
+            val entry = pendingByOffset.pollFirstEntry() ?: break
+            val f = entry.value.frame
+            seenRanges.add(f.offset, f.offset + f.data.size)
+            out.add(f)
+            expectedNextOffset = f.offset + f.data.size
+        }
+        out
+    }
+
+    fun pendingCount(): Int = lock.withLock { pendingByOffset.size }
+
+    fun reset() = lock.withLock {
+        pendingByOffset.clear()
+        seenRanges.clear()
+        expectedNextOffset = null
+        lastArrivalMs = 0L
+        lastInterArrivalMs = 0.0
+        smoothedJitterMs = 0.0
+        smoothedThroughputBps = 0.0
+        windowBytes = 0L
+        windowStartMs = 0L
+    }
+
+    private fun drainReadyLocked(nowMs: Long): List<AudioChunkFrame> {
+        if (pendingByOffset.isEmpty()) return emptyList()
+        val ready = mutableListOf<AudioChunkFrame>()
+        val graceMs = (50.0 + smoothedJitterMs * 2.5).toLong()
+            .coerceIn(MIN_REORDER_GRACE_MS, MAX_REORDER_GRACE_MS)
+
+        while (pendingByOffset.isNotEmpty()) {
+            val firstEntry = pendingByOffset.firstEntry() ?: break
+            val queued = firstEntry.value
+            val f = queued.frame
+            val expected = expectedNextOffset
+
+            val isSequential = expected == null || f.offset <= expected
+            val waitedMs = (nowMs - queued.enqueuedAtMs).coerceAtLeast(0L)
+            val graceExpired = waitedMs >= graceMs
+            val queueFull = pendingByOffset.size >= maxPendingFrames
+
+            if (isSequential || graceExpired || queueFull) {
+                pendingByOffset.pollFirstEntry()
+                seenRanges.add(f.offset, f.offset + f.data.size)
+                ready.add(f)
+                val nextEnd = f.offset + f.data.size
+                expectedNextOffset = if (expected == null || isSequential || nextEnd > expected) {
+                    nextEnd
+                } else {
+                    expected
+                }
+            } else {
+                break
+            }
+        }
+        return ready
+    }
+
+    private fun computeTargetBytesLocked(multiplierBase: Double, maxSegments: Double): Long {
+        if (totalSize <= 0L) return 0L
+        val safeSeg = segmentBytes.coerceAtLeast(AudioChunkCodec.MAX_DATA_BYTES.toLong())
+        var factor = multiplierBase
+
+        // Increase headroom smoothly when inter-arrival jitter rises above 25ms
+        if (smoothedJitterMs > 25.0) {
+            val jitterBoost = ((smoothedJitterMs - 25.0) / 100.0).coerceIn(0.0, 0.85)
+            factor += jitterBoost
+        }
+
+        // Increase headroom when throughput drops close to or below playback bitrate
+        if (estimatedBitrateBytesPerSec > 0L && smoothedThroughputBps > 0.0) {
+            val ratio = smoothedThroughputBps / estimatedBitrateBytesPerSec.toDouble()
+            if (ratio < 2.0) {
+                val slowBoost = ((2.0 - ratio) * 0.5).coerceIn(0.0, 0.75)
+                factor += slowBoost
+            }
+        }
+
+        val capped = factor.coerceIn(0.4, maxSegments)
+        val rawTarget = (safeSeg.toDouble() * capped).toLong()
+        return rawTarget.coerceIn(
+            minOf(AudioChunkCodec.MAX_DATA_BYTES.toLong(), totalSize),
+            minOf((safeSeg.toDouble() * maxSegments).toLong(), totalSize)
+        )
+    }
+
+    companion object {
+        const val MIN_REORDER_GRACE_MS = 45L
+        const val MAX_REORDER_GRACE_MS = 180L
+        private const val THROUGHPUT_WINDOW_MS = 400L
+    }
+}
+
+/**
  * Thread-safe progressive backing buffer for a single Dual Listen track.
- * Listener writes incoming 5-second segment frames at their exact byte offsets
- * while ExoPlayer reads continuously from offset 0 (or any seek offset).
+ * Listener writes incoming segment frames using a positional write [FileChannel]
+ * while ExoPlayer reads concurrently through a separate read-only [FileChannel],
+ * preventing seek-cursor contention and minimizing micro-stutters.
  * Cancelling unblocks waiting readers immediately so song switches never stall.
  */
 class ChunkStreamBuffer(
@@ -364,61 +603,131 @@ class ChunkStreamBuffer(
     @Volatile
     private var closed: Boolean = false
 
-    private var raf: RandomAccessFile? = null
+    @Volatile
+    private var adaptiveInitialBytes: Long = minOf(segmentBytes.coerceAtLeast(1L), totalSize)
 
-    private val requiredHeaderBytes: Long = minOf(segmentBytes.coerceAtLeast(1L), totalSize)
+    @Volatile
+    private var adaptiveRebufferBytes: Long = minOf((segmentBytes * 0.65).toLong().coerceAtLeast(1L), totalSize)
+
+    @Volatile
+    private var inUnderrunState: Boolean = false
+
+    private var writerRaf: RandomAccessFile? = null
+    private var writerChannel: FileChannel? = null
+    private var readerRaf: RandomAccessFile? = null
+    private var readerChannel: FileChannel? = null
+
+    private val baseHeaderBytes: Long = minOf(segmentBytes.coerceAtLeast(1L), totalSize)
     private val requiredTargetStart: Long = targetStartOffset.coerceIn(0L, (totalSize - 1L).coerceAtLeast(0L))
     private val requiredTargetEnd: Long = minOf(requiredTargetStart + segmentBytes.coerceAtLeast(1L), totalSize)
 
     init {
         backingFile.parentFile?.mkdirs()
         if (backingFile.exists()) backingFile.delete()
-        raf = RandomAccessFile(backingFile, "rw").apply {
+        val wRaf = RandomAccessFile(backingFile, "rw").apply {
             if (totalSize > 0L) {
                 setLength(totalSize)
             }
         }
+        val rRaf = RandomAccessFile(backingFile, "r")
+        writerRaf = wRaf
+        writerChannel = wRaf.channel
+        readerRaf = rRaf
+        readerChannel = rRaf.channel
     }
 
-    /** Writes a verified chunk frame to disk at its exact offset and wakes waiting readers. */
+    /** Updates adaptive buffering thresholds from the live [AdaptiveJitterBuffer]. */
+    fun updateAdaptiveTargets(initialBytes: Long, rebufferBytes: Long) {
+        if (totalSize <= 0L) return
+        adaptiveInitialBytes = initialBytes.coerceIn(baseHeaderBytes.coerceAtMost(totalSize), totalSize)
+        adaptiveRebufferBytes = rebufferBytes.coerceIn(
+            minOf(16L * 1024L, totalSize),
+            totalSize
+        )
+    }
+
+    /** Writes a verified chunk frame using positional FileChannel I/O and wakes waiting readers. */
     fun writeFrame(frame: AudioChunkFrame): Boolean {
         if (frame.trackSeq != trackSeq || frame.totalSize != totalSize) return false
-        lock.withLock {
+        val ch = lock.withLock {
             if (cancelled || closed) return false
-            val file = raf ?: return false
             if (frame.offset + frame.data.size > totalSize) return false
-            file.seek(frame.offset)
-            file.write(frame.data)
-            rangeSet.add(frame.offset, frame.offset + frame.data.size)
-            dataChanged.signalAll()
-            return true
+            writerChannel ?: return false
+        }
+
+        // Write bytes positionally off the read lock so ExoPlayer reads never stall on disk writes.
+        return try {
+            val src = ByteBuffer.wrap(frame.data)
+            var writePos = frame.offset
+            while (src.hasRemaining()) {
+                val written = ch.write(src, writePos)
+                if (written <= 0) break
+                writePos += written
+            }
+            lock.withLock {
+                if (cancelled || closed) return false
+                rangeSet.add(frame.offset, frame.offset + frame.data.size)
+                dataChanged.signalAll()
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
-    /** True once the initial 5-second chunk (and target seek chunk if starting mid-song) is buffered. */
+    /**
+     * True once the initial chunk (and adaptive headroom when jitter is elevated,
+     * plus target seek chunk if starting mid-song) is buffered sequentially.
+     */
     fun isInitialBufferReady(): Boolean {
         if (cancelled || totalSize <= 0L) return false
-        val headerReady = rangeSet.hasContiguous(0L, requiredHeaderBytes)
+        val headerNeed = if (requiredTargetStart <= 0L) {
+            adaptiveInitialBytes.coerceIn(baseHeaderBytes, totalSize)
+        } else {
+            baseHeaderBytes
+        }
+        val headerReady = rangeSet.hasContiguous(0L, headerNeed)
         if (!headerReady) return false
         if (requiredTargetStart <= 0L) return true
-        return rangeSet.hasContiguous(requiredTargetStart, requiredTargetEnd - requiredTargetStart)
+        val targetNeed = minOf(
+            adaptiveInitialBytes.coerceAtLeast(requiredTargetEnd - requiredTargetStart),
+            totalSize - requiredTargetStart
+        )
+        return rangeSet.hasContiguous(requiredTargetStart, targetNeed)
     }
 
-    /** 0f..1f progress toward the initial 5-second ready threshold. */
+    /** 0f..1f progress toward the initial ready threshold. */
     fun initialBufferProgress(): Float {
         if (totalSize <= 0L) return 1f
-        val headerCovered = (rangeSet.contiguousEndFrom(0L)).coerceAtMost(requiredHeaderBytes)
-        if (requiredTargetStart <= 0L) {
-            return (headerCovered.toFloat() / requiredHeaderBytes.toFloat()).coerceIn(0f, 1f)
+        val headerNeed = if (requiredTargetStart <= 0L) {
+            adaptiveInitialBytes.coerceIn(baseHeaderBytes, totalSize)
+        } else {
+            baseHeaderBytes
         }
-        val targetLen = (requiredTargetEnd - requiredTargetStart).coerceAtLeast(1L)
+        val headerCovered = (rangeSet.contiguousEndFrom(0L)).coerceAtMost(headerNeed)
+        if (requiredTargetStart <= 0L) {
+            return (headerCovered.toFloat() / headerNeed.toFloat()).coerceIn(0f, 1f)
+        }
+        val targetNeed = minOf(
+            adaptiveInitialBytes.coerceAtLeast(requiredTargetEnd - requiredTargetStart),
+            totalSize - requiredTargetStart
+        ).coerceAtLeast(1L)
         val targetCovered = (rangeSet.contiguousEndFrom(requiredTargetStart) - requiredTargetStart)
-            .coerceIn(0L, targetLen)
-        val totalNeeded = (requiredHeaderBytes + targetLen).toFloat()
+            .coerceIn(0L, targetNeed)
+        val totalNeeded = (headerNeed + targetNeed).toFloat()
         return ((headerCovered + targetCovered).toFloat() / totalNeeded).coerceIn(0f, 1f)
     }
 
     fun totalBytesReceived(): Long = rangeSet.totalBytesCovered()
+
+    /** Contiguous buffered bytes ahead of [offset]. */
+    fun bufferedAheadBytes(offset: Long): Long {
+        if (offset >= totalSize) return 0L
+        return (rangeSet.contiguousEndFrom(offset) - offset).coerceAtLeast(0L)
+    }
+
+    /** Exact end offset of contiguous bytes starting from [offset]. */
+    fun contiguousEndFrom(offset: Long): Long = rangeSet.contiguousEndFrom(offset)
 
     fun isComplete(): Boolean = totalSize > 0L && rangeSet.hasContiguous(0L, totalSize)
 
@@ -430,8 +739,10 @@ class ChunkStreamBuffer(
 
     /**
      * Reads up to [length] contiguous bytes starting at [offset].
-     * Blocks until at least 1 byte is available at [offset], EOF is reached,
-     * [timeoutMs] expires (returning 0), or the buffer is cancelled/closed (returning -1).
+     * Uses adaptive rebuffer hysteresis after an underrun so playback resumes smoothly
+     * instead of micro-stuttering on every tiny packet arrival.
+     * Blocks until data is available, EOF is reached, [timeoutMs] expires (returning 0),
+     * or the buffer is cancelled/closed (returning -1).
      */
     fun readAt(
         offset: Long,
@@ -444,16 +755,45 @@ class ChunkStreamBuffer(
         if (offset >= totalSize) return -1
 
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-        lock.withLock {
+        val rebufferGraceNs = TimeUnit.MILLISECONDS.toNanos(minOf(timeoutMs / 2L, 1_200L).coerceAtLeast(150L))
+        val remainingTrack = totalSize - offset
+        var underrunStartNs = 0L
+
+        val availToRead: Int = lock.withLock {
             while (!cancelled && !closed) {
                 val availEnd = rangeSet.contiguousEndFrom(offset)
-                if (availEnd > offset) {
-                    val file = raf ?: return -1
-                    val toRead = minOf(length.toLong(), availEnd - offset, totalSize - offset).toInt()
-                    file.seek(offset)
-                    val read = file.read(dest, destOffset, toRead)
-                    return if (read > 0) read else -1
+                val availBytes = availEnd - offset
+                if (availBytes > 0L) {
+                    // During underrun recovery, wait briefly for a healthy adaptive burst
+                    // so ExoPlayer doesn't repeatedly stutter on tiny 1-packet arrivals.
+                    if (inUnderrunState) {
+                        val rebufferGoal = minOf(adaptiveRebufferBytes, remainingTrack)
+                        val waitedNs = if (underrunStartNs > 0L) System.nanoTime() - underrunStartNs else rebufferGraceNs
+                        if (availBytes >= rebufferGoal || availEnd >= totalSize || waitedNs >= rebufferGraceNs) {
+                            inUnderrunState = false
+                            return@withLock minOf(length.toLong(), availBytes, remainingTrack).toInt()
+                        }
+                        val remainingWait = minOf(deadlineNs - System.nanoTime(), rebufferGraceNs - waitedNs)
+                        if (remainingWait <= 0L) {
+                            inUnderrunState = false
+                            return@withLock minOf(length.toLong(), availBytes, remainingTrack).toInt()
+                        }
+                        try {
+                            dataChanged.awaitNanos(remainingWait)
+                        } catch (_: InterruptedException) {
+                            return -1
+                        }
+                        continue
+                    }
+                    return@withLock minOf(length.toLong(), availBytes, remainingTrack).toInt()
                 }
+
+                // Entered buffer underrun — enable hysteresis before resuming
+                if (!inUnderrunState) {
+                    inUnderrunState = true
+                    underrunStartNs = System.nanoTime()
+                }
+
                 val remainingNs = deadlineNs - System.nanoTime()
                 if (remainingNs <= 0L) return 0
                 try {
@@ -463,6 +803,26 @@ class ChunkStreamBuffer(
                 }
             }
             return -1
+        }
+
+        val ch = lock.withLock {
+            if (cancelled || closed) return -1
+            readerChannel ?: return -1
+        }
+
+        return try {
+            val dst = ByteBuffer.wrap(dest, destOffset, availToRead)
+            var totalRead = 0
+            var readPos = offset
+            while (dst.hasRemaining()) {
+                val n = ch.read(dst, readPos)
+                if (n <= 0) break
+                totalRead += n
+                readPos += n
+            }
+            if (totalRead > 0) totalRead else -1
+        } catch (_: Exception) {
+            -1
         }
     }
 
@@ -479,10 +839,25 @@ class ChunkStreamBuffer(
             closed = true
             dataChanged.signalAll()
             try {
-                raf?.close()
+                readerChannel?.close()
             } catch (_: Exception) {
             }
-            raf = null
+            try {
+                readerRaf?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                writerChannel?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                writerRaf?.close()
+            } catch (_: Exception) {
+            }
+            readerChannel = null
+            readerRaf = null
+            writerChannel = null
+            writerRaf = null
             rangeSet.clear()
         }
         try {
