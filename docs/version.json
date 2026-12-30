@@ -1,10 +1,10 @@
 {
-  "versionCode": 13,
-  "versionName": "2.2",
-  "releaseDate": "29/12/26",
+  "versionCode": 14,
+  "versionName": "2.3",
+  "releaseDate": "30/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
-  "sizeBytes": 86845555,
-  "sizeLabel": "82.8 MB",
-  "sha256": "83194148f703f9330f3ff8685c206181bd907bff1104f2094c7b83b5d2135673",
-  "changelog": "• Slimmer 82.8 MB Android APK (arm64-v8a): dropped emulator-only & legacy binaries so updates download faster and push reliably under GitHub's 100 MB limit\n• Security hardening: strict media-only URI confinement for widget artwork, canonical path check blocking private app directories on incoming file URIs, and tightened HTTPS port & no-cache verification in the in-app updater\n• 5 Native Home Screen Widgets: Capsule Player, Search & Play, Quick Shortcuts, Medium Looper, and Large Showcase — matched to your Twin Color mix ratio\n• Offline English Voice Commands, dedicated Recordings Hub, Twin Color mix ratio slider, color-matched top header, alphabetical sidebar, and expanded audio-only file support\n• Verified across 74 automated unit tests"
+  "sizeBytes": 18559086,
+  "sizeLabel": "17.7 MB",
+  "sha256": "263fa6b7ddf84485e95c571837109e73f6f3052a2d49a2e494f3642dba1cbab5",
+  "changelog": "• Ultra-light 17.7 MB Android APK (arm64-v8a): removed Voice Commands & large speech model so downloads are instant and GitHub sync works smoothly\n• No microphone permission required: even stricter privacy with 100% offline playback\n• 5 Native Home Screen Widgets: Capsule Player, Search & Play, Quick Shortcuts (Folders, Recordings, Search & Loop), Medium Looper, and Large Showcase — matched to your Twin Color mix ratio\n• Dedicated Recordings Hub, Twin Color mix ratio slider, color-matched top header, alphabetical sidebar, expanded audio-only file support, and hardened security checks\n• Verified across 51 automated unit tests"
 }

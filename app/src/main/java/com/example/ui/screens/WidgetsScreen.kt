@@ -196,7 +196,7 @@ fun WidgetsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "Every widget mirrors your theme and opens Tuny Music straight to Now Playing, Search, Folders, Recordings, or Voice.",
+                                        text = "Every widget mirrors your theme and opens Tuny Music straight to Now Playing, Search, Folders, or Recordings.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

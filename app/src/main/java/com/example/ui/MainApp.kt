@@ -96,7 +96,8 @@ fun MainApp(
 
     val targetScreen by viewModel.targetScreen.collectAsState()
     val widgetSearchTrigger by viewModel.widgetSearchTrigger.collectAsState()
-    val widgetVoiceTrigger by viewModel.widgetVoiceTrigger.collectAsState()
+    // DISABLED (Voice Commands removed)
+    // val widgetVoiceTrigger by viewModel.widgetVoiceTrigger.collectAsState()
     LaunchedEffect(targetScreen) {
         targetScreen?.let {
             if (it == Screen.NOW_PLAYING && currentScreen != Screen.NOW_PLAYING && currentScreen != Screen.SPLASH) {
@@ -320,9 +321,10 @@ fun MainApp(
                             onOpenAbout = { currentScreen = Screen.ABOUT },
                             onOpenSupport = { currentScreen = Screen.SUPPORT },
                             widgetSearchTrigger = widgetSearchTrigger,
-                            widgetVoiceTrigger = widgetVoiceTrigger,
-                            onWidgetSearchHandled = { viewModel.clearWidgetSearchTrigger() },
-                            onWidgetVoiceHandled = { viewModel.clearWidgetVoiceTrigger() }
+                            // DISABLED (Voice Commands removed)
+                            // widgetVoiceTrigger = widgetVoiceTrigger,
+                            onWidgetSearchHandled = { viewModel.clearWidgetSearchTrigger() }
+                            // onWidgetVoiceHandled = { viewModel.clearWidgetVoiceTrigger() }
                         )
                     }
                 }

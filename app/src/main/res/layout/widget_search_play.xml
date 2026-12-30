@@ -130,6 +130,7 @@
                 android:textColor="#D9FFFFFF"
                 android:textSize="13sp" />
 
+            <!-- DISABLED (Voice Commands removed)
             <ImageView
                 android:id="@+id/widget_btn_voice_inline"
                 android:layout_width="32dp"
@@ -137,6 +138,7 @@
                 android:contentDescription="@string/widget_voice_cd"
                 android:padding="7dp"
                 android:src="@drawable/ic_widget_mic" />
+            -->
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

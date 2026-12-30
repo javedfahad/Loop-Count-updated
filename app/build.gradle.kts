@@ -16,8 +16,8 @@ android {
         applicationId = "com.aistudio.tunymusic.kxmptz"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 14
+        versionName = "2.3"
 
         val buildDate = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date())
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
@@ -47,7 +47,7 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debugConfig")
             ndk {
-                // Keep x86_64 in debug so the AI Studio preview emulator runs offline voice cleanly
+                // Keep x86_64 in debug so the AI Studio preview emulator runs cleanly
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
             }
         }
@@ -75,9 +75,10 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
-    androidResources {
-        noCompress += listOf("ort")
-    }
+    // DISABLED (Voice Commands removed): noCompress rule only needed for sherpa-onnx .ort models
+    // androidResources {
+    //     noCompress += listOf("ort")
+    // }
 }
 
 dependencies {
@@ -109,7 +110,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.play.services.nearby)
     implementation(libs.androidx.fragment)
-    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"))
+    // DISABLED (Voice Commands removed): kept commented out so it can be restored later if needed
+    // implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"))
 
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")

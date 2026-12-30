@@ -255,12 +255,13 @@ private fun SearchPlayPreviewContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Icon(
-                imageVector = Icons.Default.Mic,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
-            )
+            // DISABLED (Voice Commands removed)
+            // Icon(
+            //     imageVector = Icons.Default.Mic,
+            //     contentDescription = null,
+            //     tint = Color.White,
+            //     modifier = Modifier.size(18.dp)
+            // )
         }
     }
 }
@@ -331,7 +332,9 @@ private fun ShortcutsPreviewContent(
                 ShortcutTilePreview(icon = Icons.Default.GraphicEq, label = "Audio")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShortcutTilePreview(icon = Icons.Default.Mic, label = "Voice")
+                ShortcutTilePreview(icon = Icons.Default.Search, label = "Search")
+                // DISABLED (Voice Commands removed)
+                // ShortcutTilePreview(icon = Icons.Default.Mic, label = "Voice")
                 ShortcutTilePreview(icon = Icons.Default.Repeat, label = "Loop")
             }
         }

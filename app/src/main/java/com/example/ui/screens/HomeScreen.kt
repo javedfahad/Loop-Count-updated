@@ -65,7 +65,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Mic
+// DISABLED (Voice Commands removed)
+// import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -155,8 +156,9 @@ import androidx.compose.ui.text.TextStyle
 import com.example.ui.dialogs.DualListenLaunchAction
 import com.example.ui.dialogs.RepeatCountDialog
 import com.example.ui.dialogs.TrackOptionsDialog
-import com.example.ui.dialogs.VoiceFolderLoopChoiceDialog
-import com.example.ui.dialogs.VoiceListenDialog
+// DISABLED (Voice Commands removed)
+// import com.example.ui.dialogs.VoiceFolderLoopChoiceDialog
+// import com.example.ui.dialogs.VoiceListenDialog
 import com.example.ui.theme.AnimatedGlassBackdrop
 import com.example.ui.theme.GlassStyle
 import com.example.ui.theme.LocalAccentColor
@@ -171,28 +173,30 @@ import com.example.ui.theme.bouncyGlassTouch
 import com.example.ui.theme.rubberCardJiggle
 import com.example.ui.theme.runAfterJiggle
 import com.example.util.AudioShareHelper
-import com.example.util.OfflineVoiceEngine
-import com.example.util.VoiceColorTarget
-import com.example.util.VoiceCommand
-import com.example.util.VoiceCommandParser
-import com.example.util.VoiceDualListenAction
-import com.example.util.VoiceEffectTarget
-import com.example.util.VoiceNavDestination
-import com.example.util.VoicePendingStep
-import com.example.util.VoicePlaybackAction
-import com.example.util.VoiceSegment
-import com.example.util.VoiceSegmentType
-import com.example.util.VoiceSessionManager
-import com.example.util.VoiceSortField
-import com.example.util.VoiceThemeModeTarget
+// DISABLED (Voice Commands removed)
+// import com.example.util.OfflineVoiceEngine
+// import com.example.util.VoiceColorTarget
+// import com.example.util.VoiceCommand
+// import com.example.util.VoiceCommandParser
+// import com.example.util.VoiceDualListenAction
+// import com.example.util.VoiceEffectTarget
+// import com.example.util.VoiceNavDestination
+// import com.example.util.VoicePendingStep
+// import com.example.util.VoicePlaybackAction
+// import com.example.util.VoiceSegment
+// import com.example.util.VoiceSegmentType
+// import com.example.util.VoiceSessionManager
+// import com.example.util.VoiceSortField
+// import com.example.util.VoiceThemeModeTarget
 import com.example.util.toProperTitleCase
 import kotlinx.coroutines.launch
 
-private data class VoiceFolderLoopRequest(
-    val folder: UserFolder,
-    val loopCount: Int,
-    val folderKey: String
-)
+// DISABLED (Voice Commands removed)
+// private data class VoiceFolderLoopRequest(
+//     val folder: UserFolder,
+//     val loopCount: Int,
+//     val folderKey: String
+// )
 
 enum class SortMode {
     TITLE, ARTIST, DURATION, DATE_ADDED
@@ -236,9 +240,10 @@ fun HomeScreen(
     onOpenAbout: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
     widgetSearchTrigger: Int = 0,
-    widgetVoiceTrigger: Int = 0,
+    // DISABLED (Voice Commands removed)
+    // widgetVoiceTrigger: Int = 0,
     onWidgetSearchHandled: () -> Unit = {},
-    onWidgetVoiceHandled: () -> Unit = {},
+    // onWidgetVoiceHandled: () -> Unit = {},
     onGoBack: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -265,17 +270,20 @@ fun HomeScreen(
     // Dialog states
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
     var showBatchDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var showVoiceDialog by remember { mutableStateOf(false) }
-    var voiceDialogMessage by remember { mutableStateOf<String?>(null) }
-    var voicePromptText by remember { mutableStateOf<String?>(null) }
-    var pendingVoiceStep by remember { mutableStateOf<VoicePendingStep?>(null) }
-    var wasPlayingBeforeVoice by remember { mutableStateOf(false) }
-    var pendingFolderLoop by remember { mutableStateOf<VoiceFolderLoopRequest?>(null) }
+    // DISABLED (Voice Commands removed)
+    // var showVoiceDialog by remember { mutableStateOf(false) }
+    // var voiceDialogMessage by remember { mutableStateOf<String?>(null) }
+    // var voicePromptText by remember { mutableStateOf<String?>(null) }
+    // var pendingVoiceStep by remember { mutableStateOf<VoicePendingStep?>(null) }
+    // var wasPlayingBeforeVoice by remember { mutableStateOf(false) }
+    // var pendingFolderLoop by remember { mutableStateOf<VoiceFolderLoopRequest?>(null) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    // DISABLED (Voice Commands removed): voice engine, permission launcher, and command executor kept commented out in VoiceCommandParser.kt / OfflineVoiceEngine.kt
+    /*
     val offlineVoiceEngine = remember(context) { OfflineVoiceEngine(context.applicationContext) }
     val voiceEngineState by offlineVoiceEngine.state.collectAsState()
     val voiceAmplitude by offlineVoiceEngine.amplitude.collectAsState()
@@ -950,6 +958,7 @@ fun HomeScreen(
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+    */
 
     LaunchedEffect(selectedTab) {
         if (pagerState.currentPage != selectedTab && (selectedTab == 0 || selectedTab == 1)) {
@@ -964,12 +973,13 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(widgetVoiceTrigger) {
-        if (widgetVoiceTrigger > 0) {
-            triggerVoiceInput()
-            onWidgetVoiceHandled()
-        }
-    }
+    // DISABLED (Voice Commands removed)
+    // LaunchedEffect(widgetVoiceTrigger) {
+    //     if (widgetVoiceTrigger > 0) {
+    //         triggerVoiceInput()
+    //         onWidgetVoiceHandled()
+    //     }
+    // }
 
     LaunchedEffect(pagerState.currentPage) {
         onTabSelected(pagerState.currentPage)
@@ -1037,15 +1047,10 @@ fun HomeScreen(
         val filtered = if (trimmedQuery.isBlank()) {
             tracks
         } else {
-            val exact = tracks.filter {
+            tracks.filter {
                 it.displayTitle.contains(trimmedQuery, ignoreCase = true) ||
                         it.displayArtist.contains(trimmedQuery, ignoreCase = true) ||
                         it.album.contains(trimmedQuery, ignoreCase = true)
-            }
-            if (exact.isNotEmpty() || trimmedQuery.length < 3) {
-                exact
-            } else {
-                VoiceCommandParser.filterTracksFuzzy(trimmedQuery, tracks)
             }
         }
         val sorted = when (sortMode) {
@@ -1446,6 +1451,8 @@ fun HomeScreen(
         )
     }
 
+    // DISABLED (Voice Commands removed)
+    /*
     if (showVoiceDialog) {
         VoiceListenDialog(
             engineState = voiceEngineState,
@@ -1502,6 +1509,7 @@ fun HomeScreen(
             onDismiss = { pendingFolderLoop = null }
         )
     }
+    */
 
     Scaffold(
         topBar = {
@@ -1701,7 +1709,8 @@ fun HomeScreen(
                         onRefresh = onRefreshTracks,
                         selectedTabIndex = selectedTabIndex,
                         onCreateFolderClick = { showCreateFolderDialog = true },
-                        onVoiceClick = { triggerVoiceInput() },
+                        // DISABLED (Voice Commands removed)
+                        // onVoiceClick = { triggerVoiceInput() },
                         onEnterMultiSelect = {
                             isMultiSelectMode = true
                             selectedTracks.clear()
@@ -2456,7 +2465,8 @@ fun BottomOneHandedDock(
     onRefresh: () -> Unit,
     selectedTabIndex: Int,
     onCreateFolderClick: () -> Unit,
-    onVoiceClick: () -> Unit = {},
+    // DISABLED (Voice Commands removed)
+    // onVoiceClick: () -> Unit = {},
     onEnterMultiSelect: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -2510,6 +2520,8 @@ fun BottomOneHandedDock(
                         },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                // DISABLED (Voice Commands removed)
+                                /*
                                 IconButton(
                                     onClick = onVoiceClick,
                                     modifier = Modifier
@@ -2537,6 +2549,7 @@ fun BottomOneHandedDock(
                                         )
                                     }
                                 }
+                                */
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
                                         onClick = { onSearchQueryChange("") },
@@ -2637,6 +2650,8 @@ fun BottomOneHandedDock(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            // DISABLED (Voice Commands removed)
+                            /*
                             IconButton(
                                 onClick = onVoiceClick,
                                 modifier = Modifier
@@ -2665,6 +2680,7 @@ fun BottomOneHandedDock(
                                     )
                                 }
                             }
+                            */
                         }
                     }
 

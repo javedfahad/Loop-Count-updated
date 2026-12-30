@@ -60,8 +60,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _widgetSearchTrigger = MutableStateFlow(0)
     val widgetSearchTrigger: StateFlow<Int> = _widgetSearchTrigger.asStateFlow()
 
-    private val _widgetVoiceTrigger = MutableStateFlow(0)
-    val widgetVoiceTrigger: StateFlow<Int> = _widgetVoiceTrigger.asStateFlow()
+    // DISABLED (Voice Commands removed)
+    // private val _widgetVoiceTrigger = MutableStateFlow(0)
+    // val widgetVoiceTrigger: StateFlow<Int> = _widgetVoiceTrigger.asStateFlow()
 
     fun navigateToScreen(screen: com.example.ui.Screen) {
         _targetScreen.value = screen
@@ -75,9 +76,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _widgetSearchTrigger.value = 0
     }
 
-    fun clearWidgetVoiceTrigger() {
-        _widgetVoiceTrigger.value = 0
-    }
+    // DISABLED (Voice Commands removed)
+    // fun clearWidgetVoiceTrigger() {
+    //     _widgetVoiceTrigger.value = 0
+    // }
 
     fun handleWidgetDestination(destination: com.example.widget.WidgetDestination) {
         when (destination) {
@@ -100,11 +102,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             com.example.widget.WidgetDestination.RECORDINGS -> {
                 _targetScreen.value = com.example.ui.Screen.RECORDINGS
             }
-            com.example.widget.WidgetDestination.VOICE -> {
-                selectTab(0)
-                _targetScreen.value = com.example.ui.Screen.HOME
-                _widgetVoiceTrigger.value += 1
-            }
+            // DISABLED (Voice Commands removed)
+            // com.example.widget.WidgetDestination.VOICE -> {
+            //     selectTab(0)
+            //     _targetScreen.value = com.example.ui.Screen.HOME
+            //     _widgetVoiceTrigger.value += 1
+            // }
         }
     }
 

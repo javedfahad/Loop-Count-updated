@@ -184,10 +184,11 @@ object WidgetUpdater {
                     R.id.widget_search_bar,
                     launchPendingIntent(context, WidgetDestination.SEARCH, 202 + type.ordinal * 10)
                 )
-                views.setOnClickPendingIntent(
-                    R.id.widget_btn_voice_inline,
-                    launchPendingIntent(context, WidgetDestination.VOICE, 203 + type.ordinal * 10)
-                )
+                // DISABLED (Voice Commands removed)
+                // views.setOnClickPendingIntent(
+                //     R.id.widget_btn_voice_inline,
+                //     launchPendingIntent(context, WidgetDestination.VOICE, 203 + type.ordinal * 10)
+                // )
             }
 
             TunyWidgetType.SHORTCUTS -> {
@@ -204,9 +205,14 @@ object WidgetUpdater {
                     launchPendingIntent(context, WidgetDestination.RECORDINGS, 203 + type.ordinal * 10)
                 )
                 views.setOnClickPendingIntent(
-                    R.id.widget_shortcut_voice,
-                    launchPendingIntent(context, WidgetDestination.VOICE, 204 + type.ordinal * 10)
+                    R.id.widget_shortcut_search,
+                    launchPendingIntent(context, WidgetDestination.SEARCH, 204 + type.ordinal * 10)
                 )
+                // DISABLED (Voice Commands removed)
+                // views.setOnClickPendingIntent(
+                //     R.id.widget_shortcut_voice,
+                //     launchPendingIntent(context, WidgetDestination.VOICE, 204 + type.ordinal * 10)
+                // )
                 views.setOnClickPendingIntent(
                     R.id.widget_shortcut_repeat,
                     actionPendingIntent(context, WidgetActionReceiver.ACTION_CYCLE_REPEAT, 103 + type.ordinal * 10)

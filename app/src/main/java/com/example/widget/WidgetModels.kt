@@ -19,13 +19,13 @@ enum class TunyWidgetType(
     SEARCH_PLAY(
         id = "search_play",
         title = "Search & Play",
-        description = "Playback controls plus direct library search and offline voice",
+        description = "Playback controls plus instant one-tap library search",
         sizeLabel = "4 × 2"
     ),
     SHORTCUTS(
         id = "shortcuts",
         title = "Quick Shortcuts",
-        description = "Player with one-tap launchers for Folders, Recordings, Voice & Loop",
+        description = "Player with one-tap launchers for Folders, Recordings, Search & Loop",
         sizeLabel = "4 × 2"
     ),
     MEDIUM(
@@ -46,8 +46,9 @@ enum class WidgetDestination(val key: String) {
     NOW_PLAYING("now_playing"),
     SEARCH("search"),
     FOLDERS("folders"),
-    RECORDINGS("recordings"),
-    VOICE("voice");
+    RECORDINGS("recordings");
+    // DISABLED (Voice Commands removed)
+    // VOICE("voice");
 
     companion object {
         fun fromKey(raw: String?): WidgetDestination? =

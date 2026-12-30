@@ -7,9 +7,9 @@
     <string name="widget_capsule_name">Capsule Player</string>
     <string name="widget_capsule_desc">Minimal rounded pill with play, pause, and skip</string>
     <string name="widget_search_play_name">Search &amp; Play</string>
-    <string name="widget_search_play_desc">Playback controls with instant library search and voice</string>
+    <string name="widget_search_play_desc">Playback controls with instant one-tap library search</string>
     <string name="widget_shortcuts_name">Quick Shortcuts</string>
-    <string name="widget_shortcuts_desc">Player plus instant launchers for Folders, Recordings, Voice, and Loop</string>
+    <string name="widget_shortcuts_desc">Player plus instant launchers for Folders, Recordings, Search, and Loop</string>
     <string name="widget_medium_name">Medium Looper</string>
     <string name="widget_medium_desc">Balanced cover art with live loop badge, repeat cycle, and speed control</string>
     <string name="widget_large_name">Large Showcase</string>
@@ -28,5 +28,7 @@
     <string name="widget_search_cd">Search library</string>
     <string name="widget_folders_cd">Open folders</string>
     <string name="widget_recordings_cd">Open recordings</string>
+    <!-- DISABLED (Voice Commands removed)
     <string name="widget_voice_cd">Offline voice command</string>
+    -->
 </resources>

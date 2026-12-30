@@ -330,6 +330,8 @@ fun AboutScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // DISABLED (Voice Commands removed)
+            /*
             // Feature 14: Voice Commands (Mic)
             FeatureCard(
                 icon = Icons.Default.Mic,
@@ -338,11 +340,12 @@ fun AboutScreen(
             )
 
             Spacer(modifier = Modifier.height(10.dp))
+            */
 
-            // Feature 15: Recordings Hub
+            // Feature 14: Recordings Hub
             FeatureCard(
                 icon = Icons.Default.GraphicEq,
-                title = "15. Recordings Hub",
+                title = "14. Recordings Hub",
                 description = "Listen to your voice notes and call recordings easily in one dedicated space — neatly organized by app (such as WhatsApp, Telegram, imo, and recorders) and saved date so your music library stays clean. Designed with privacy at heart, everything stays strictly on your device with full respect for your personal audio."
             )
 
