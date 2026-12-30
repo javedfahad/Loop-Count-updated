@@ -842,12 +842,16 @@ private fun SongTitleArtistBlock(
             .padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val activeTwin = com.example.ui.theme.LocalTwinColor.current
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = if (activeTwin.enabled) {
+                MaterialTheme.typography.titleLarge.copy(brush = activeTwin.gradientBrush())
+            } else {
+                MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onBackground)
+            },
             fontWeight = FontWeight.Bold,
             fontSize = ((20f * scale).coerceIn(17.5f, 23f)).sp,
-            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

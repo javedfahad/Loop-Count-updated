@@ -18,12 +18,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,6 +70,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.ActiveTouchEffectTracker
@@ -82,7 +82,7 @@ import com.example.ui.theme.animatedGlassShimmer
 import com.example.ui.theme.bouncyGlassTouch
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RepeatCountDialog(
     initialCount: Int, // 0 = Off, 1..15, or custom
@@ -151,6 +151,7 @@ fun RepeatCountDialog(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = GlassStyle.floatingBarBackground(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
@@ -208,70 +209,75 @@ fun RepeatCountDialog(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Presets Grid (Off, 1..15, Custom, Infinite)
-            FlowRow(
+            // Symmetrical Presets Grid: 4 equal rows of 4 (Off, 1×..15×) + 1 equal 2-column row (Custom | Infinite)
+            val presetRows = listOf(
+                listOf(0, 1, 2, 3),
+                listOf(4, 5, 6, 7),
+                listOf(8, 9, 10, 11),
+                listOf(12, 13, 14, 15)
+            )
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // "Off" chip
-                val isOffSelected = !isCustom && selectedCount == 0
-                BentoSelectionChip(
-                    label = "Off",
-                    isSelected = isOffSelected,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        isCustom = false
-                        selectedCount = 0
-                        headerSpinTrigger++
-                    },
-                    testTag = "repeat_chip_off"
-                )
+                presetRows.forEach { rowValues ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowValues.forEach { value ->
+                            val isSelected = !isCustom && selectedCount == value
+                            val label = if (value == 0) "Off" else "${value}×"
+                            val tag = if (value == 0) "repeat_chip_off" else "repeat_chip_$value"
+                            BentoSelectionChip(
+                                label = label,
+                                isSelected = isSelected,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isCustom = false
+                                    selectedCount = value
+                                    headerSpinTrigger++
+                                },
+                                modifier = Modifier.weight(1f),
+                                testTag = tag
+                            )
+                        }
+                    }
+                }
 
-                // 1..15 Times
-                for (i in 1..15) {
-                    val isSelected = !isCustom && selectedCount == i
-                    val label = if (i == 1) "1 Time" else "$i Times"
+                // Equal-width bottom row for Custom & Infinite (∞)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     BentoSelectionChip(
-                        label = label,
-                        isSelected = isSelected,
+                        label = if (isCustom && customInputText.isNotBlank()) "Custom ($customInputText)" else "Custom",
+                        isSelected = isCustom,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isCustom = true
+                            headerSpinTrigger++
+                        },
+                        modifier = Modifier.weight(1f),
+                        testTag = "repeat_chip_custom"
+                    )
+
+                    val isInfiniteSelected = !isCustom && selectedCount == Int.MAX_VALUE
+                    BentoSelectionChip(
+                        label = "Infinite (∞)",
+                        isSelected = isInfiniteSelected,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             isCustom = false
-                            selectedCount = i
+                            selectedCount = Int.MAX_VALUE
+                            stopAfterFinish = false
+                            ActiveTouchEffectTracker.clearGroup(ActiveTouchEffectTracker.GROUP_REPEAT_STOP)
                             headerSpinTrigger++
                         },
-                        testTag = "repeat_chip_$i"
+                        modifier = Modifier.weight(1f),
+                        testTag = "repeat_chip_infinite"
                     )
                 }
-
-                // Custom chip
-                BentoSelectionChip(
-                    label = if (isCustom && customInputText.isNotBlank()) "Custom ($customInputText)" else "Custom",
-                    isSelected = isCustom,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        isCustom = true
-                        headerSpinTrigger++
-                    },
-                    testTag = "repeat_chip_custom"
-                )
-
-                // Infinite chip (loop continuously without count)
-                val isInfiniteSelected = !isCustom && selectedCount == Int.MAX_VALUE
-                BentoSelectionChip(
-                    label = "Infinite (∞)",
-                    isSelected = isInfiniteSelected,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        isCustom = false
-                        selectedCount = Int.MAX_VALUE
-                        stopAfterFinish = false
-                        ActiveTouchEffectTracker.clearGroup(ActiveTouchEffectTracker.GROUP_REPEAT_STOP)
-                        headerSpinTrigger++
-                    },
-                    testTag = "repeat_chip_infinite"
-                )
             }
 
             // Custom Input Field with smooth expand/collapse
@@ -543,6 +549,7 @@ private fun BentoSelectionChip(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     testTag: String = ""
 ) {
     val bgColor by animateColorAsState(
@@ -683,7 +690,8 @@ private fun BentoSelectionChip(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
+            .heightIn(min = 48.dp)
             .graphicsLayer {
                 scaleX = scaleXAnim.value
                 scaleY = scaleYAnim.value
@@ -710,14 +718,19 @@ private fun BentoSelectionChip(
         )
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = textColor
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

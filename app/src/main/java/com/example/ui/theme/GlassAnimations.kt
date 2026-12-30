@@ -31,6 +31,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -840,35 +842,7 @@ fun AnimatedGlassBackdrop(
     intensity: Float = 1f
 ) {
     if (!LocalTwinColor.current.enabled && LocalAccentColor.current == ThemeAccent.NONE) return
-    val infiniteTransition = rememberInfiniteTransition(label = "glass_backdrop_orbs")
-
-    val orb1Offset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb1"
-    )
-    val orb2Offset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb2"
-    )
-    val orb3Offset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb3"
-    )
+    val isStatic = LocalTouchEffect.current == TouchEffectMode.STATIC
 
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -876,66 +850,102 @@ fun AnimatedGlassBackdrop(
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val alphaScale = (if (isDark) 0.14f else 0.10f) * intensity
 
+    // Pre-build radial gradients once centered at Offset.Zero and move them via draw-time translate
+    // so every animation frame triggers zero Brush allocations.
+    val orbBrushes = remember(primary, secondary, tertiary, alphaScale) {
+        Triple(
+            Brush.radialGradient(
+                colors = listOf(primary.copy(alpha = alphaScale * 1.15f), Color.Transparent),
+                center = Offset.Zero,
+                radius = 500f
+            ),
+            Brush.radialGradient(
+                colors = listOf(secondary.copy(alpha = alphaScale * 0.95f), Color.Transparent),
+                center = Offset.Zero,
+                radius = 460f
+            ),
+            Brush.radialGradient(
+                colors = listOf(tertiary.copy(alpha = alphaScale * 0.85f), Color.Transparent),
+                center = Offset.Zero,
+                radius = 430f
+            )
+        )
+    }
+
+    val orb1Offset: Float
+    val orb2Offset: Float
+    val orb3Offset: Float
+    if (isStatic) {
+        orb1Offset = 0.25f
+        orb2Offset = 0.35f
+        orb3Offset = 0.30f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "glass_backdrop_orbs")
+        orb1Offset = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "orb1"
+        ).value
+        orb2Offset = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "orb2"
+        ).value
+        orb3Offset = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "orb3"
+        ).value
+    }
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
+        val baseRadius1 = w * 0.62f
+        val baseRadius2 = w * 0.56f
+        val baseRadius3 = w * 0.52f
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    primary.copy(alpha = alphaScale * 1.15f),
-                    Color.Transparent
-                ),
-                center = Offset(
-                    x = w * (0.18f + 0.26f * orb1Offset),
-                    y = h * (0.14f + 0.18f * orb2Offset)
-                ),
-                radius = w * 0.62f
-            ),
-            radius = w * 0.62f,
-            center = Offset(
-                x = w * (0.18f + 0.26f * orb1Offset),
-                y = h * (0.14f + 0.18f * orb2Offset)
+        withTransform({
+            translate(
+                left = w * (0.18f + 0.26f * orb1Offset),
+                top = h * (0.14f + 0.18f * orb2Offset)
             )
-        )
+            scale(scaleX = baseRadius1 / 500f, scaleY = baseRadius1 / 500f, pivot = Offset.Zero)
+        }) {
+            drawCircle(brush = orbBrushes.first, radius = 500f, center = Offset.Zero)
+        }
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    secondary.copy(alpha = alphaScale * 0.95f),
-                    Color.Transparent
-                ),
-                center = Offset(
-                    x = w * (0.85f - 0.30f * orb2Offset),
-                    y = h * (0.48f + 0.18f * orb3Offset)
-                ),
-                radius = w * 0.56f
-            ),
-            radius = w * 0.56f,
-            center = Offset(
-                x = w * (0.85f - 0.30f * orb2Offset),
-                y = h * (0.48f + 0.18f * orb3Offset)
+        withTransform({
+            translate(
+                left = w * (0.85f - 0.30f * orb2Offset),
+                top = h * (0.48f + 0.18f * orb3Offset)
             )
-        )
+            scale(scaleX = baseRadius2 / 460f, scaleY = baseRadius2 / 460f, pivot = Offset.Zero)
+        }) {
+            drawCircle(brush = orbBrushes.second, radius = 460f, center = Offset.Zero)
+        }
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    tertiary.copy(alpha = alphaScale * 0.85f),
-                    Color.Transparent
-                ),
-                center = Offset(
-                    x = w * (0.30f + 0.35f * orb3Offset),
-                    y = h * (0.84f - 0.15f * orb1Offset)
-                ),
-                radius = w * 0.52f
-            ),
-            radius = w * 0.52f,
-            center = Offset(
-                x = w * (0.30f + 0.35f * orb3Offset),
-                y = h * (0.84f - 0.15f * orb1Offset)
+        withTransform({
+            translate(
+                left = w * (0.30f + 0.35f * orb3Offset),
+                top = h * (0.84f - 0.15f * orb1Offset)
             )
-        )
+            scale(scaleX = baseRadius3 / 430f, scaleY = baseRadius3 / 430f, pivot = Offset.Zero)
+        }) {
+            drawCircle(brush = orbBrushes.third, radius = 430f, center = Offset.Zero)
+        }
     }
 }
 
@@ -965,7 +975,7 @@ fun Modifier.animatedGlassShimmer(
         drawContent()
         val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
         val startX = size.width * progress
-        val bandAlpha = if (isDark) 0.14f else 0.24f
+        val bandAlpha = if (isDark) 0.11f else 0.20f
 
         drawRoundRect(
             brush = Brush.linearGradient(

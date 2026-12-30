@@ -69,21 +69,30 @@ fun TrackArtwork(
     val gradientColors = remember(track?.title, track?.artist) {
         getTrackGradientColors(track?.title ?: "", track?.artist ?: "")
     }
+    val gradientBrush = remember(gradientColors) {
+        Brush.linearGradient(gradientColors)
+    }
+    val decodeSize = if (showDetailsOnFallback) 512 else 128
+    val imageRequest = remember(context, imageUri, decodeSize) {
+        imageUri?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .crossfade(180)
+                .size(decodeSize)
+                .allowHardware(true)
+                .build()
+        }
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Brush.linearGradient(gradientColors)),
+            .background(gradientBrush),
         contentAlignment = Alignment.Center
     ) {
-        if (imageUri != null) {
+        if (imageRequest != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUri)
-                    .crossfade(true)
-                    .size(if (showDetailsOnFallback) 512 else 128) // Downsample thumbnails to prevent huge bitmap cache
-                    .allowHardware(true)
-                    .build(),
+                model = imageRequest,
                 contentDescription = track?.displayTitle ?: "Album Art",
                 contentScale = ContentScale.Crop,
                 onSuccess = { isImageLoaded = true },
@@ -114,16 +123,32 @@ fun NowPlayingArtworkCard(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "artwork_ambient")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (isPlaying) 1.025f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "artwork_pulse"
-    )
+    // Only run the ambient pulse animation while actively playing to save GPU/battery when paused.
+    val pulseScale = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "artwork_ambient")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.022f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "artwork_pulse"
+        ).value
+    } else {
+        1f
+    }
+    val glowPrimary = MaterialTheme.colorScheme.primary
+    val glowTertiary = MaterialTheme.colorScheme.tertiary
+    val glowBrush = remember(glowPrimary, glowTertiary) {
+        Brush.radialGradient(
+            listOf(
+                glowPrimary.copy(alpha = 0.7f),
+                glowTertiary.copy(alpha = 0.3f),
+                Color.Transparent
+            )
+        )
+    }
 
     Box(
         modifier = modifier,
@@ -137,18 +162,10 @@ fun NowPlayingArtworkCard(
                     .graphicsLayer {
                         scaleX = pulseScale * 1.08f
                         scaleY = pulseScale * 1.08f
-                        alpha = 0.35f
+                        alpha = 0.32f
                     }
                     .clip(RoundedCornerShape(32.dp))
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+                    .background(glowBrush)
             )
         }
 

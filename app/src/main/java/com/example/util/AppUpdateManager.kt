@@ -88,7 +88,7 @@ object AppUpdateManager {
         var currentUrl = initialUrl
         repeat(MAX_REDIRECTS + 1) {
             if (!isTrustedHttpsUrl(currentUrl)) {
-                throw SecurityException("Update URL is not from trusted eertlab.in HTTPS host.")
+                throw SecurityException("Update URL is not from our trusted HTTPS website.")
             }
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = CONNECT_TIMEOUT_MS
@@ -104,7 +104,7 @@ object AppUpdateManager {
             val code = connection.responseCode
             if (!isTrustedHttpsUrl(connection.url.toString())) {
                 connection.disconnect()
-                throw SecurityException("Update connection left trusted eertlab.in HTTPS host.")
+                throw SecurityException("Update connection left our trusted HTTPS website.")
             }
             if (code in setOf(
                     HttpURLConnection.HTTP_MOVED_PERM,
@@ -125,7 +125,7 @@ object AppUpdateManager {
                 return connection
             }
         }
-        throw IllegalStateException("Too many redirects while contacting eertlab.in.")
+        throw IllegalStateException("Too many redirects while contacting the website.")
     }
 
     suspend fun checkForUpdate(): AppUpdateState = withContext(Dispatchers.IO) {
@@ -168,7 +168,7 @@ object AppUpdateManager {
 
             if (remoteCode <= 0 || remoteName.isBlank()) {
                 return@withContext AppUpdateState.Error(
-                    "Update info from eertlab.in is incomplete. Please try again later."
+                    "Update info from the website is incomplete. Please try again later."
                 )
             }
             if (!isTrustedHttpsUrl(apkUrl)) {
@@ -206,7 +206,7 @@ object AppUpdateManager {
                     e is java.net.UnknownHostException ->
                     "No internet connection. Connect to Wi-Fi or mobile data and try again."
                 e is java.net.SocketTimeoutException ->
-                    "Connection to eertlab.in timed out. Please try again."
+                    "Connection to the website timed out. Please try again."
                 e is SecurityException ->
                     "Could not verify secure update source."
                 else ->

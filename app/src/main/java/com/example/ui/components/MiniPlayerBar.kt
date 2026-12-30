@@ -1,13 +1,17 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,11 +69,28 @@ fun MiniPlayerBar(
 ) {
     val track = playbackState.currentTrack ?: return
 
-    val progress = if (playbackState.durationMs > 0) {
+    val rawProgress = if (playbackState.durationMs > 0) {
         (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val smoothProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = 220, easing = LinearEasing),
+        label = "mini_player_progress"
+    )
 
     val interactionSource = remember { MutableInteractionSource() }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val twinEnabled = com.example.ui.theme.LocalTwinColor.current.enabled
+    val miniBarBrush = remember(primaryColor, secondaryColor, twinEnabled) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                primaryColor.copy(alpha = 0.16f),
+                if (twinEnabled) secondaryColor.copy(alpha = 0.14f) else Color.Transparent,
+                secondaryColor.copy(alpha = if (twinEnabled) 0.18f else 0.08f)
+            )
+        )
+    }
 
     Surface(
         modifier = modifier
@@ -77,7 +98,6 @@ fun MiniPlayerBar(
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .bouncyGlassTouch(scaleDown = 0.94f, cornerRadius = 26.dp)
             .animatedGlassShimmer(enabled = playbackState.isPlaying, cornerRadius = 26.dp)
-            .clip(RoundedCornerShape(26.dp))
             .testTag("mini_player_bar"),
         shape = RoundedCornerShape(26.dp),
         color = GlassStyle.floatingBarBackground(),
@@ -88,19 +108,7 @@ fun MiniPlayerBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                            if (com.example.ui.theme.LocalTwinColor.current.enabled) {
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
-                            } else {
-                                Color.Transparent
-                            },
-                            MaterialTheme.colorScheme.secondary.copy(alpha = if (com.example.ui.theme.LocalTwinColor.current.enabled) 0.18f else 0.08f)
-                        )
-                    )
-                )
+                .background(miniBarBrush)
         ) {
             Row(
                 modifier = Modifier
@@ -144,11 +152,15 @@ fun MiniPlayerBar(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Center
                     ) {
+                        val activeTwin = com.example.ui.theme.LocalTwinColor.current
                         Text(
                             text = track.displayTitle,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = if (activeTwin.enabled) {
+                                MaterialTheme.typography.bodyMedium.copy(brush = activeTwin.gradientBrush())
+                            } else {
+                                MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
+                            },
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -235,91 +247,97 @@ fun MiniPlayerBar(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Controls - Sleek bouncy animated action buttons
+                // Controls - full 48dp accessible touch targets with sleek compact visuals
                 IconButton(
                     onClick = onPlayPause,
                     modifier = Modifier
-                        .size(42.dp)
-                        .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 21.dp)
-                        .clip(CircleShape)
-                        .background(com.example.ui.theme.GlassStyle.accentBrush())
-                        .shadow(4.dp, CircleShape)
+                        .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 24.dp)
                         .testTag("mini_player_play_pause")
                 ) {
-                    AnimatedContent(
-                        targetState = playbackState.isPlaying,
-                        transitionSpec = {
-                            (scaleIn(spring(Spring.DampingRatioLowBouncy)) + fadeIn())
-                                .togetherWith(scaleOut() + fadeOut())
-                        },
-                        label = "mini_play_anim"
-                    ) { isPlaying ->
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .shadow(4.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(com.example.ui.theme.GlassStyle.accentBrush()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = playbackState.isPlaying,
+                            transitionSpec = {
+                                (scaleIn(spring(Spring.DampingRatioLowBouncy)) + fadeIn())
+                                    .togetherWith(scaleOut() + fadeOut())
+                            },
+                            label = "mini_play_anim"
+                        ) { isPlaying ->
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     }
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
 
                 IconButton(
                     onClick = onNext,
                     modifier = Modifier
-                        .size(38.dp)
-                        .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 19.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 24.dp)
                         .testTag("mini_player_next")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next track",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Next track",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Close 'X' Button - Bouncy touch target
-                Surface(
+                IconButton(
                     onClick = onClose,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    border = androidx.compose.foundation.BorderStroke(
-                        0.5.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    ),
                     modifier = Modifier
-                        .size(36.dp)
-                        .bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 18.dp)
+                        .bouncyGlassTouch(scaleDown = 0.82f, cornerRadius = 24.dp)
                         .testTag("mini_player_close")
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .border(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                CircleShape
+                            )
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Dismiss and remove mini player",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
 
-            // Luminous slim progress indicator at bottom
+            // Luminous smooth-gliding progress indicator at bottom
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { smoothProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp),
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
             )
         }
     }

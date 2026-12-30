@@ -134,4 +134,57 @@ class RecordingsClassifierTest {
             recordingsGroups.map { it.app }.toSet()
         )
     }
+
+    @Test
+    fun `keeps real songs with music metadata out of recordings`() {
+        val whatsappSong = AudioTrack(
+            id = 201,
+            uri = TestUri("song_201"),
+            title = "Al-Mulk",
+            artist = "Abdulrahman Alsudaes",
+            album = "Quran Recitation",
+            durationMs = 319_000L,
+            folderName = "WhatsApp Audio",
+            relativePath = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio/"
+        )
+        val recorderFolderSong = AudioTrack(
+            id = 202,
+            uri = TestUri("song_202"),
+            title = "Midnight Melody",
+            artist = "Lo-Fi Artist",
+            album = "",
+            durationMs = 210_000L,
+            folderName = "Recordings",
+            relativePath = "Recordings/"
+        )
+        val soundsSong = track(203, "Morning Breeze", folderName = "Sounds", relativePath = "Sounds/")
+        val imoWordInTitleSong = track(204, "Imo Love", folderName = "Music", relativePath = "Music/")
+
+        assertNull(RecordingsClassifier.classify(whatsappSong))
+        assertNull(RecordingsClassifier.classify(recorderFolderSong))
+        assertNull(RecordingsClassifier.classify(soundsSong))
+        assertNull(RecordingsClassifier.classify(imoWordInTitleSong))
+
+        // Explicit voice notes stay in Recordings even if tagged
+        val taggedVoiceNote = whatsappSong.copy(
+            id = 205,
+            uri = TestUri("ptt_205"),
+            title = "PTT-20261229-WA0005",
+            relativePath = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes/"
+        )
+        assertEquals(RecordingSourceApp.WHATSAPP, RecordingsClassifier.classify(taggedVoiceNote))
+    }
+
+    @Test
+    fun `respects user override to move recording back to songs`() {
+        val untaggedInRecorder = track(301, "My Song", folderName = "Recordings", relativePath = "Recordings/")
+        assertEquals(RecordingSourceApp.VOICE_RECORDER, RecordingsClassifier.classify(untaggedInRecorder))
+
+        val overrides = setOf(untaggedInRecorder.uri.toString())
+        assertNull(RecordingsClassifier.classify(untaggedInRecorder, userMarkedSongUris = overrides))
+        assertEquals(
+            listOf(untaggedInRecorder),
+            RecordingsClassifier.filterLibraryTracks(listOf(untaggedInRecorder), userMarkedSongUris = overrides)
+        )
+    }
 }

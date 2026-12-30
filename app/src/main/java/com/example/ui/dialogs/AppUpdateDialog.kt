@@ -159,6 +159,7 @@ fun AppUpdateDialog(
         },
         sheetState = sheetState,
         containerColor = GlassStyle.floatingBarBackground(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -199,7 +200,7 @@ fun AppUpdateDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "eertlab.in • Current v${BuildConfig.VERSION_NAME}",
+                            text = "Website • Current v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -248,7 +249,7 @@ fun AppUpdateDialog(
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(
-                                    text = "Checking eertlab.in for updates...",
+                                    text = "Checking website for updates...",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -304,7 +305,7 @@ fun AppUpdateDialog(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Tuny Music v${current.currentVersion} is the latest version on eertlab.in.",
+                                        text = "Tuny Music v${current.currentVersion} is the latest version on our website.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center

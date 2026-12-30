@@ -29,10 +29,16 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.ui.theme.GlassStyle
+import com.example.ui.theme.LocalAccentColor
+import com.example.ui.theme.LocalTwinColor
+import com.example.ui.theme.ThemeAccent
 import com.example.ui.theme.bouncyGlassTouch
 import com.example.ui.theme.runAfterJiggle
 
@@ -67,9 +76,20 @@ fun NavigationDrawerContent(
             Spacer(modifier = Modifier.height(24.dp))
 
             // Brand Header Bento Box
+            val activeAccent = LocalAccentColor.current
+            val activeTwin = LocalTwinColor.current
+            val isSingleColor = !activeTwin.enabled && activeAccent != ThemeAccent.NONE
+            val headerTwinBrush = if (activeTwin.enabled) activeTwin.gradientBrush() else null
+            val headerSolidColor = if (isSingleColor) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                color = GlassStyle.cardBackground(isHighlighted = true),
+                border = GlassStyle.luminousBorder(width = 1.2.dp, isHighlighted = true),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -83,14 +103,17 @@ fun NavigationDrawerContent(
                     Column {
                         Text(
                             text = "Tuny Music",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            style = if (headerTwinBrush != null) {
+                                MaterialTheme.typography.titleMedium.copy(brush = headerTwinBrush)
+                            } else {
+                                MaterialTheme.typography.titleMedium.copy(color = headerSolidColor)
+                            },
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Precision Looper",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -132,7 +155,7 @@ fun NavigationDrawerContent(
                 DrawerNavItem(
                     icon = Icons.Default.SystemUpdate,
                     title = "Check for Update",
-                    subtitle = "eertlab.in • v${BuildConfig.VERSION_NAME}",
+                    subtitle = "Website • v${BuildConfig.VERSION_NAME}",
                     iconTint = MaterialTheme.colorScheme.primary,
                     onClick = {
                         onCloseDrawer()
@@ -232,6 +255,10 @@ private fun DrawerNavItem(
     testTag: String = ""
 ) {
     val scope = rememberCoroutineScope()
+    val activeTwin = LocalTwinColor.current
+    val itemTwinBrush = remember(activeTwin) {
+        if (activeTwin.enabled) activeTwin.gradientBrush() else null
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -257,17 +284,36 @@ private fun DrawerNavItem(
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
+                    tint = if (itemTwinBrush != null) Color.White else iconTint,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .then(
+                            if (itemTwinBrush != null) {
+                                Modifier
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = itemTwinBrush,
+                                            blendMode = BlendMode.SrcAtop
+                                        )
+                                    }
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = if (itemTwinBrush != null) {
+                        MaterialTheme.typography.bodyLarge.copy(brush = itemTwinBrush)
+                    } else {
+                        MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                    },
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = subtitle,

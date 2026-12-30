@@ -31,7 +31,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
                             val tracks = RecordingsClassifier.filterLibraryTracks(
-                                app.repository.loadDeviceAudioTracks()
+                                app.repository.loadDeviceAudioTracks(),
+                                com.example.util.RecordingOverridePreferences.loadSongUris(context)
                             )
                             withContext(Dispatchers.Main) {
                                 if (tracks.isNotEmpty()) {

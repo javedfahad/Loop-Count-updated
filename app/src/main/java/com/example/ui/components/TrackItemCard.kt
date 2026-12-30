@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,12 +74,29 @@ fun TrackItemCard(
     )
     val animatedCardBg by animateColorAsState(
         targetValue = targetCardBg,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        animationSpec = tween(durationMillis = 180),
         label = "track_card_bg"
     )
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val twinEnabled = com.example.ui.theme.LocalTwinColor.current.enabled
+    val highlighted = isCurrentTrack || isSelected
+    val rowGradient = remember(primaryColor, secondaryColor, twinEnabled, highlighted) {
+        Brush.horizontalGradient(
+            colors = if (highlighted) {
+                listOf(
+                    primaryColor.copy(alpha = 0.16f),
+                    if (twinEnabled) secondaryColor.copy(alpha = 0.14f) else Color.Transparent
+                )
+            } else {
+                listOf(Color.White.copy(alpha = 0.04f), Color.Transparent)
+            }
+        )
+    }
+
     val borderStroke = GlassStyle.luminousBorder(
-        width = if (isSelected || isCurrentTrack) 1.5.dp else 1.dp,
+        width = if (highlighted) 1.4.dp else 1.dp,
         isSelected = isSelected,
         isHighlighted = isCurrentTrack
     )
@@ -107,26 +125,8 @@ fun TrackItemCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = if (isCurrentTrack || isSelected) {
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                if (com.example.ui.theme.LocalTwinColor.current.enabled) {
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = 0.04f),
-                                Color.Transparent
-                            )
-                        }
-                    )
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .background(rowGradient)
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Modern circular selection indicator with smooth bouncy animation
@@ -211,11 +211,24 @@ fun TrackItemCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
             ) {
+                val activeTwin = com.example.ui.theme.LocalTwinColor.current
+                val titleTwinBrush = remember(activeTwin) {
+                    if (activeTwin.enabled) activeTwin.gradientBrush() else null
+                }
                 Text(
                     text = track.displayTitle,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (titleTwinBrush != null) {
+                        MaterialTheme.typography.bodyLarge.copy(brush = titleTwinBrush)
+                    } else {
+                        MaterialTheme.typography.bodyLarge.copy(
+                            color = if (isCurrentTrack || isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    },
                     fontWeight = if (isCurrentTrack || isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isCurrentTrack || isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -239,23 +252,28 @@ fun TrackItemCard(
                 }
             }
 
-            // More options button (when not in multi-selection)
+            // More options button (full 48dp accessible touch target with crisp inner pill)
             if (!isSelectionMode) {
                 IconButton(
                     onClick = onOptionsClick,
                     modifier = Modifier
-                        .size(38.dp)
-                        .bouncyGlassTouch(scaleDown = 0.80f, cornerRadius = 19.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        .bouncyGlassTouch(scaleDown = 0.84f, cornerRadius = 24.dp)
                         .testTag("track_options_${track.id}")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Options for ${track.displayTitle}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Options for ${track.displayTitle}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         }

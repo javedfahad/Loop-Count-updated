@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -215,6 +216,7 @@ fun FolderOptionsDialog(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = GlassStyle.floatingBarBackground(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
@@ -382,9 +384,14 @@ fun FolderTimerDialog(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = GlassStyle.floatingBarBackground(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
     ) {
+        val activeTwin = com.example.ui.theme.LocalTwinColor.current
+        val titleTwinBrush = remember(activeTwin) {
+            if (activeTwin.enabled) activeTwin.gradientBrush() else null
+        }
         Box(modifier = Modifier.fillMaxWidth()) {
             AnimatedGlassBackdrop(
                 modifier = Modifier.matchParentSize(),
@@ -396,7 +403,16 @@ fun FolderTimerDialog(
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 8.dp)
             ) {
-                Text("Play Folder for...", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Play Folder for...",
+                    style = if (titleTwinBrush != null) {
+                        MaterialTheme.typography.titleLarge.copy(brush = titleTwinBrush)
+                    } else {
+                        MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Folder loops continuously while time remains. Current song always finishes completely with a gentle fade-out (no new song starts if 1m 30s or less is left).",
                     style = MaterialTheme.typography.bodySmall,
@@ -447,6 +463,7 @@ fun FolderTimerDialog(
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = GlassStyle.cardBackground(isSelected = isSelected),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = GlassStyle.luminousBorder(
                                 width = if (isSelected) 1.3.dp else 1.dp,
                                 isSelected = isSelected
@@ -468,12 +485,17 @@ fun FolderTimerDialog(
                                         isCustom = false
                                         selectedOption = mins
                                     },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = MaterialTheme.colorScheme.primary,
+                                        unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
                                     modifier = Modifier.bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
@@ -485,6 +507,7 @@ fun FolderTimerDialog(
                         onClick = { isCustom = true },
                         shape = RoundedCornerShape(14.dp),
                         color = GlassStyle.cardBackground(isSelected = isCustom),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = GlassStyle.luminousBorder(
                             width = if (isCustom) 1.3.dp else 1.dp,
                             isSelected = isCustom
@@ -503,12 +526,17 @@ fun FolderTimerDialog(
                             RadioButton(
                                 selected = isCustom,
                                 onClick = { isCustom = true },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = MaterialTheme.colorScheme.primary,
+                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier.bouncyGlassTouch(scaleDown = 0.78f, cornerRadius = 20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Custom minutes",
                                 style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium
                             )
                         }

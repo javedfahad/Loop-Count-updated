@@ -1,5 +1,6 @@
 package com.example.util
 
+import android.content.Context
 import com.example.model.AudioTrack
 import java.time.Instant
 import java.time.LocalDate
@@ -67,17 +68,45 @@ object RecordingsClassifier {
     private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.getDefault())
     private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
 
+    private val UNKNOWN_METADATA_VALUES = setOf(
+        "", "unknown", "<unknown>", "unknown artist", "unknown album", "none", "various", "various artists"
+    )
+    private val NON_MUSIC_METADATA_KEYWORDS = arrayOf(
+        "whatsapp", "telegram", "imo", "viber", "signal", "messenger", "discord",
+        "instagram", "snapchat", "wechat", "voice recorder", "sound recorder",
+        "call recorder", "recorder", "voice note", "voice notes", "voicememo",
+        "call recording", "recordings", "sound_recorder", "voice_recorder"
+    )
+    private val GENERIC_FOLDER_ALBUM_NAMES = setOf(
+        "recordings", "recording", "voice recorder", "sound recorder", "sound_recorder",
+        "sounds", "voice notes", "voicememos", "voice memos", "recorder",
+        "whatsapp audio", "whatsapp voice notes", "whatsapp business audio",
+        "telegram audio", "call recordings", "calls", "download", "downloads",
+        "music", "audio", "internal storage"
+    )
+
     /**
      * Detects which app a recording belongs to by inspecting its relative path, folder name,
-     * title, and URI. Returns null for regular music tracks so songs don't clutter Recordings.
+     * title, metadata, and URI. Returns null for regular music tracks so songs don't clutter Recordings.
      */
-    fun classify(track: AudioTrack): RecordingSourceApp? {
+    fun classify(
+        track: AudioTrack,
+        userMarkedSongUris: Set<String> = emptySet()
+    ): RecordingSourceApp? {
+        if (track.uri.toString() in userMarkedSongUris) return null
+
         val rawPath = track.relativePath.lowercase(Locale.ROOT)
         val rawFolder = track.folderName.lowercase(Locale.ROOT)
         val rawTitle = track.title.lowercase(Locale.ROOT)
         val rawUri = track.uri.toString().lowercase(Locale.ROOT)
         val combined = "$rawPath $rawFolder $rawTitle"
         val tokens = combined.split(WORD_SEPARATOR_REGEX).filter { it.isNotBlank() }.toSet()
+
+        // Never hide genuine music songs (tracks with real artist/album tags) unless they are
+        // explicitly voice notes or call recordings.
+        if (isLikelyMusicSong(track, rawPath, rawFolder, rawTitle, tokens)) {
+            return null
+        }
 
         return when {
             // WhatsApp Business must be checked before WhatsApp
@@ -93,8 +122,9 @@ object RecordingsClassifier {
                 "telegram" in tokens ->
                 RecordingSourceApp.TELEGRAM
 
-            "imo" in tokens ||
-                containsAny(combined, "com.imo", "imo voice", "imo audio", "imo record", "imo_voice", "imo_audio") ->
+            containsAny(rawPath, "com.imo", "imo voice", "imo audio", "imo record", "imo_voice", "imo_audio", "/imo/") ||
+                rawFolder in setOf("imo", "imo voice", "imo audio", "imo recordings") ||
+                ("imo" in tokens && hasRecordingCue(combined, tokens)) ->
                 RecordingSourceApp.IMO
 
             containsAny(combined, "org.thoughtcrime.securesms", "signal voice", "signal audio") ||
@@ -133,14 +163,20 @@ object RecordingsClassifier {
         }
     }
 
-    fun isRecording(track: AudioTrack): Boolean = classify(track) != null
+    fun isRecording(
+        track: AudioTrack,
+        userMarkedSongUris: Set<String> = emptySet()
+    ): Boolean = classify(track, userMarkedSongUris) != null
 
     /**
      * Returns only regular music/audio tracks, strictly excluding all detected recordings
      * so they appear exclusively in the Recordings section.
      */
-    fun filterLibraryTracks(tracks: List<AudioTrack>): List<AudioTrack> =
-        tracks.filter { !isRecording(it) }
+    fun filterLibraryTracks(
+        tracks: List<AudioTrack>,
+        userMarkedSongUris: Set<String> = emptySet()
+    ): List<AudioTrack> =
+        tracks.filter { !isRecording(it, userMarkedSongUris) }
 
     /**
      * Groups all detected recordings by source app, and inside each app groups them by saved date
@@ -149,12 +185,13 @@ object RecordingsClassifier {
     fun groupRecordings(
         tracks: List<AudioTrack>,
         today: LocalDate = LocalDate.now(),
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        userMarkedSongUris: Set<String> = emptySet()
     ): List<RecordingAppGroup> {
         val byApp = LinkedHashMap<RecordingSourceApp, MutableList<RecordingItem>>()
 
         for (track in tracks) {
-            val app = classify(track) ?: continue
+            val app = classify(track, userMarkedSongUris) ?: continue
             val timestampMs = resolveTimestampMs(track, zoneId)
             val savedDate = if (timestampMs > 0L) {
                 Instant.ofEpochMilli(timestampMs).atZone(zoneId).toLocalDate()
@@ -271,20 +308,72 @@ object RecordingsClassifier {
             ("call" in tokens && ("rec" in tokens || "recording" in tokens || "recordings" in tokens))
     }
 
+    private fun isLikelyMusicSong(
+        track: AudioTrack,
+        rawPath: String,
+        rawFolder: String,
+        rawTitle: String,
+        tokens: Set<String>
+    ): Boolean {
+        if (isExplicitVoiceOrCall(rawPath, rawFolder, rawTitle, tokens)) return false
+        return hasRealArtistTag(track.artist) || hasRealAlbumTag(track.album)
+    }
+
+    private fun isExplicitVoiceOrCall(
+        rawPath: String,
+        rawFolder: String,
+        rawTitle: String,
+        tokens: Set<String>
+    ): Boolean {
+        if (isCallRecording(rawPath, rawFolder, rawTitle, tokens)) return true
+        return rawPath.contains("/voice notes/") ||
+            rawPath.contains("/voicenotes/") ||
+            rawTitle.startsWith("ptt-") ||
+            rawTitle.startsWith("ptt_") ||
+            rawTitle.startsWith("voice_") ||
+            rawTitle.startsWith("rec_") ||
+            rawTitle.startsWith("recording_") ||
+            rawTitle.startsWith("recording ")
+    }
+
+    private fun hasRealArtistTag(artist: String): Boolean {
+        val normalized = artist.trim().lowercase(Locale.ROOT)
+        if (normalized in UNKNOWN_METADATA_VALUES) return false
+        if (NON_MUSIC_METADATA_KEYWORDS.any { normalized.contains(it) }) return false
+        return true
+    }
+
+    private fun hasRealAlbumTag(album: String): Boolean {
+        val normalized = album.trim().lowercase(Locale.ROOT)
+        if (normalized in UNKNOWN_METADATA_VALUES) return false
+        if (normalized in GENERIC_FOLDER_ALBUM_NAMES) return false
+        if (NON_MUSIC_METADATA_KEYWORDS.any { normalized.contains(it) }) return false
+        return true
+    }
+
     private fun isVoiceRecorder(
         rawPath: String,
         rawFolder: String,
         rawTitle: String,
         tokens: Set<String>
     ): Boolean {
+        val inSoundsOnly = (rawPath.contains("sounds/") || rawFolder == "sounds") &&
+            !containsAny(rawPath, "voice recorder", "sound recorder", "recordings/", "sound_recorder", "voice_recorder", "miui/sound_recorder")
+        if (inSoundsOnly) {
+            return rawTitle.startsWith("voice_") ||
+                rawTitle.startsWith("rec_") ||
+                rawTitle.startsWith("recording_") ||
+                rawTitle.startsWith("recording ") ||
+                hasRecordingCue("$rawPath $rawTitle", tokens)
+        }
         return containsAny(
             rawPath,
             "voice recorder", "sound recorder", "recordings/", "mi sound",
             "easy voice", "samsung voice", "pixel recorder", "voice memo",
             "voicememo", "voice notes", "audio_rec", "sound_recorder", "voice_recorder",
-            "miui/sound_recorder", "sounds/"
+            "miui/sound_recorder"
         ) ||
-            rawFolder in setOf("recordings", "recording", "voice recorder", "sound recorder", "sound_recorder", "sounds", "voice notes", "voicememos", "voice memos", "recorder") ||
+            rawFolder in setOf("recordings", "recording", "voice recorder", "sound recorder", "sound_recorder", "voice notes", "voicememos", "voice memos", "recorder") ||
             rawTitle.startsWith("voice_") ||
             rawTitle.startsWith("rec_") ||
             rawTitle.startsWith("recording_") ||
@@ -297,5 +386,28 @@ object RecordingsClassifier {
             rawTitle.startsWith("aud-") && rawTitle.contains("-wa") ||
             rawPath.contains("/voice notes/") ||
             rawPath.contains("/voicenotes/")
+    }
+}
+
+/**
+ * Stores URIs that the user explicitly marked as regular songs (not voice recordings),
+ * so even untagged music files saved inside recorder/messaging folders stay in All Audios.
+ */
+object RecordingOverridePreferences {
+    private const val PREFS_NAME = "tuny_recording_overrides"
+    private const val KEY_SONG_URIS = "user_marked_song_uris"
+
+    fun loadSongUris(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(KEY_SONG_URIS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun markAsSong(context: Context, uri: String): Set<String> {
+        val updated = loadSongUris(context).toMutableSet().apply { add(uri) }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_SONG_URIS, updated)
+            .apply()
+        return updated
     }
 }

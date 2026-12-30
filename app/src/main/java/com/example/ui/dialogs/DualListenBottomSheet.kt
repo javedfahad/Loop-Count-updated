@@ -284,6 +284,7 @@ fun DualListenBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = GlassStyle.floatingBarBackground(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = {
             Box(
                 modifier = Modifier

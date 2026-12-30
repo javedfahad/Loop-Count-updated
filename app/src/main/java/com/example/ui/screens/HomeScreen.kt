@@ -105,6 +105,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -266,6 +267,9 @@ fun HomeScreen(
     // Multi-select state
     var isMultiSelectMode by rememberSaveable { mutableStateOf(false) }
     val selectedTracks = remember { mutableStateListOf<AudioTrack>() }
+    val selectedTrackUris by remember {
+        derivedStateOf { selectedTracks.mapTo(HashSet(selectedTracks.size)) { it.uri } }
+    }
 
     // Dialog states
     var showBatchAddToFolderDialog by remember { mutableStateOf(false) }
@@ -2016,10 +2020,11 @@ fun HomeScreen(
 
                             itemsIndexed(
                                 items = filteredTracks,
-                                key = { _, track -> "${track.uri}_${track.id}" }
+                                key = { _, track -> "${track.uri}_${track.id}" },
+                                contentType = { _, _ -> "track" }
                             ) { index, track ->
                                 val isCurrent = playbackState.currentTrack?.uri == track.uri
-                                val isSelected = selectedTracks.any { it.uri == track.uri }
+                                val isSelected = track.uri in selectedTrackUris
 
                                 TrackItemCard(
                                     track = track,
@@ -2091,19 +2096,28 @@ fun HomeScreen(
                         // Custom Folders Section
                         if (filteredUserFolders.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
+                                val headerTwin = LocalTwinColor.current
+                                val headerBrush = remember(headerTwin) {
+                                    if (headerTwin.enabled) headerTwin.gradientBrush() else null
+                                }
                                 Text(
                                     text = "CUSTOM FOLDERS",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    style = if (headerBrush != null) {
+                                        TextStyle(brush = headerBrush)
+                                    } else {
+                                        TextStyle(color = MaterialTheme.colorScheme.primary)
+                                    },
                                     modifier = Modifier.padding(top = 4.dp, bottom = 4.dp, start = 4.dp)
                                 )
                             }
 
                             itemsIndexed(
                                 items = filteredUserFolders,
-                                key = { _, folder -> "user_${folder.id}" }
+                                key = { _, folder -> "user_${folder.id}" },
+                                contentType = { _, _ -> "user_folder" }
                             ) { index, folder ->
                                 FolderItemCard(
                                     name = folder.name,
@@ -2139,19 +2153,28 @@ fun HomeScreen(
                         // Device Folders Section
                         if (filteredDeviceFolderList.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
+                                val headerTwin = LocalTwinColor.current
+                                val headerBrush = remember(headerTwin) {
+                                    if (headerTwin.enabled) headerTwin.gradientBrush() else null
+                                }
                                 Text(
                                     text = "DEVICE STORAGE FOLDERS",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = MaterialTheme.colorScheme.secondary,
+                                    style = if (headerBrush != null) {
+                                        TextStyle(brush = headerBrush)
+                                    } else {
+                                        TextStyle(color = MaterialTheme.colorScheme.secondary)
+                                    },
                                     modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
                                 )
                             }
 
                             itemsIndexed(
                                 items = filteredDeviceFolderList,
-                                key = { _, pair -> "device_${pair.first}" }
+                                key = { _, pair -> "device_${pair.first}" },
+                                contentType = { _, _ -> "device_folder" }
                             ) { index, (folderName, folderTracks) ->
                                 FolderItemCard(
                                     name = folderName,

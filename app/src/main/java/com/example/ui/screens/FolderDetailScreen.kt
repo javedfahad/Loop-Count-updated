@@ -298,6 +298,7 @@ fun FolderDetailScreen(
             onDismissRequest = { showFolderFeaturesSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = GlassStyle.floatingBarBackground(),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) }
         ) {
@@ -984,7 +985,7 @@ fun FolderDetailScreen(
                                 DropdownMenuItem(
                                     text = { Text("Select Songs") },
                                     leadingIcon = {
-                                        Icon(Icons.Default.SelectAll, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     },
                                     onClick = {
                                         showMenu = false
@@ -1591,7 +1592,8 @@ fun FolderDetailScreen(
                     ) {
                         itemsIndexed(
                             items = localTracks,
-                            key = { _, item -> item.uri.toString() }
+                            key = { _, item -> item.uri.toString() },
+                            contentType = { _, _ -> "folder_track" }
                         ) { index, track ->
                             val trackKey = track.uri.toString()
                             val isCurrent = currentTrack?.uri == track.uri
@@ -1759,11 +1761,24 @@ fun FolderDetailScreen(
 
                                     // Track title & artist
                                     Column(modifier = Modifier.weight(1f)) {
+                                        val activeTwin = com.example.ui.theme.LocalTwinColor.current
+                                        val titleTwinBrush = remember(activeTwin) {
+                                            if (activeTwin.enabled) activeTwin.gradientBrush() else null
+                                        }
                                         Text(
                                             text = track.displayTitle,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isCurrent || isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            style = if (titleTwinBrush != null) {
+                                                MaterialTheme.typography.bodyMedium.copy(brush = titleTwinBrush)
+                                            } else {
+                                                MaterialTheme.typography.bodyMedium.copy(
+                                                    color = if (isCurrent || isDragging) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                            },
+                                            fontWeight = if (isCurrent || isDragging) FontWeight.Bold else FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1964,9 +1979,17 @@ fun AddTracksToFolderDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                val pickerTwin = com.example.ui.theme.LocalTwinColor.current
+                                val pickerTwinBrush = remember(pickerTwin) {
+                                    if (pickerTwin.enabled) pickerTwin.gradientBrush() else null
+                                }
                                 Text(
                                     text = track.displayTitle,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = if (pickerTwinBrush != null) {
+                                        MaterialTheme.typography.bodyMedium.copy(brush = pickerTwinBrush)
+                                    } else {
+                                        MaterialTheme.typography.bodyMedium
+                                    },
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

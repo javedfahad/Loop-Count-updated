@@ -32,10 +32,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
+import android.widget.Toast
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HeadsetMic
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -95,11 +97,15 @@ fun RecordingsScreen(
     onCloseMiniPlayer: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onRefresh: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    userMarkedSongUris: Set<String> = emptySet(),
+    onMarkAsSong: (AudioTrack) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val appGroups = remember(tracks) { RecordingsClassifier.groupRecordings(tracks) }
+    val appGroups = remember(tracks, userMarkedSongUris) {
+        RecordingsClassifier.groupRecordings(tracks, userMarkedSongUris = userMarkedSongUris)
+    }
     var selectedAppId by remember { mutableStateOf<String?>(null) }
     val selectedGroup = remember(appGroups, selectedAppId) {
         selectedAppId?.let { id -> appGroups.firstOrNull { it.app.id == id } }
@@ -392,7 +398,8 @@ fun RecordingsScreen(
 
                             items(
                                 items = section.items,
-                                key = { "${activeGroup.app.id}_${it.track.id}_${it.track.uri}" }
+                                key = { "${activeGroup.app.id}_${it.track.id}_${it.track.uri}" },
+                                contentType = { "recording_track" }
                             ) { item ->
                                 val isCurrent = playbackState.currentTrack?.uri == item.track.uri
                                 RecordingTrackCard(
@@ -403,6 +410,14 @@ fun RecordingsScreen(
                                     secondaryColor = secondaryColor,
                                     isTwinEnabled = twinColor.enabled,
                                     onPlay = { onPlayTrack(item.track, appTracks) },
+                                    onMoveToSongs = {
+                                        onMarkAsSong(item.track)
+                                        Toast.makeText(
+                                            context,
+                                            "Moved \"${item.track.displayTitle}\" to Songs",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
                                     onShare = { AudioShareHelper.shareTracks(context, listOf(item.track)) }
                                 )
                             }
@@ -530,14 +545,29 @@ private fun RecordingTrackCard(
     secondaryColor: Color,
     isTwinEnabled: Boolean,
     onPlay: () -> Unit,
+    onMoveToSongs: () -> Unit,
     onShare: () -> Unit
 ) {
     val timeText = remember(item.timestampMs) { RecordingsClassifier.formatTime(item.timestampMs) }
-    val metaParts = buildList {
-        if (timeText.isNotEmpty()) add(timeText)
-        add(item.track.formattedDuration)
-        if (item.track.folderName.isNotBlank()) add(item.track.folderName)
-    }.joinToString(" • ")
+    val metaParts = remember(timeText, item.track.formattedDuration, item.track.folderName) {
+        buildList {
+            if (timeText.isNotEmpty()) add(timeText)
+            add(item.track.formattedDuration)
+            if (item.track.folderName.isNotBlank()) add(item.track.folderName)
+        }.joinToString(" • ")
+    }
+    val rowBrush = remember(isCurrent, primaryColor, secondaryColor, isTwinEnabled) {
+        if (isCurrent) {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    primaryColor.copy(alpha = 0.16f),
+                    if (isTwinEnabled) secondaryColor.copy(alpha = 0.14f) else Color.Transparent
+                )
+            )
+        } else {
+            Brush.horizontalGradient(colors = listOf(Color.Transparent, Color.Transparent))
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -553,18 +583,7 @@ private fun RecordingTrackCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    if (isCurrent) {
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                primaryColor.copy(alpha = 0.16f),
-                                if (isTwinEnabled) secondaryColor.copy(alpha = 0.14f) else Color.Transparent
-                            )
-                        )
-                    } else {
-                        Brush.horizontalGradient(colors = listOf(Color.Transparent, Color.Transparent))
-                    }
-                )
+                .background(rowBrush)
                 .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -588,11 +607,20 @@ private fun RecordingTrackCard(
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
+                val activeTwin = com.example.ui.theme.LocalTwinColor.current
+                val titleTwinBrush = remember(activeTwin) {
+                    if (activeTwin.enabled) activeTwin.gradientBrush() else null
+                }
                 Text(
                     text = item.track.displayTitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = if (titleTwinBrush != null) {
+                        MaterialTheme.typography.bodyMedium.copy(brush = titleTwinBrush)
+                    } else {
+                        MaterialTheme.typography.bodyMedium.copy(
+                            color = if (isCurrent) primaryColor else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isCurrent) primaryColor else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -603,6 +631,18 @@ private fun RecordingTrackCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            IconButton(
+                onClick = onMoveToSongs,
+                modifier = Modifier.testTag("recording_move_to_songs_btn_${item.track.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = "Move to Songs",
+                    tint = primaryColor,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 

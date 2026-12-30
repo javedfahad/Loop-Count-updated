@@ -1,10 +1,10 @@
 {
-  "versionCode": 14,
-  "versionName": "2.3",
+  "versionCode": 15,
+  "versionName": "2.4",
   "releaseDate": "30/12/26",
   "apkUrl": "https://eertlab.in/tunymusic.apk",
   "sizeBytes": 18559086,
   "sizeLabel": "17.7 MB",
-  "sha256": "263fa6b7ddf84485e95c571837109e73f6f3052a2d49a2e494f3642dba1cbab5",
-  "changelog": "• Ultra-light 17.7 MB Android APK (arm64-v8a): removed Voice Commands & large speech model so downloads are instant and GitHub sync works smoothly\n• No microphone permission required: even stricter privacy with 100% offline playback\n• 5 Native Home Screen Widgets: Capsule Player, Search & Play, Quick Shortcuts (Folders, Recordings, Search & Loop), Medium Looper, and Large Showcase — matched to your Twin Color mix ratio\n• Dedicated Recordings Hub, Twin Color mix ratio slider, color-matched top header, alphabetical sidebar, expanded audio-only file support, and hardened security checks\n• Verified across 51 automated unit tests"
+  "sha256": "2ca1c202be952ef93e541e4c4bc87ee7cd87db7f5aab60026c5dbd8db42a44cf",
+  "changelog": "• Full Twin Color polish across the navigation drawer items & icons, all song titles, folder headers, folder names, icons, and Quick Play buttons\n• Fixed active tab switcher pill with a larger, smooth full-pill glossy highlight matched to your Twin Color mix ratio\n• Rebuilt Repeat Counter into a clean, symmetrical grid that aligns evenly on every screen size\n• Fixed Folder Timer (sleep mode) & bottom sheet dark mode text contrast and updated Select Songs to a clean tick icon\n• Smarter Recordings detection keeps real music songs in your library, plus a one-tap Move to Songs button on every recording card\n• Hidden source domain wording inside the app update dialog & drawer, and stayed ultra-light at 17.7 MB (arm64-v8a)"
 }

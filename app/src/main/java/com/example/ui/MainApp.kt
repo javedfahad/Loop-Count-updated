@@ -45,6 +45,7 @@ import com.example.ui.theme.EffectPreferences
 import com.example.ui.theme.LocalTouchEffect
 import com.example.ui.theme.TouchEffectState
 import com.example.ui.theme.TwinColorConfig
+import com.example.util.RecordingOverridePreferences
 import com.example.util.RecordingsClassifier
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
@@ -116,19 +117,24 @@ fun MainApp(
         }
     }
 
-    // Strictly separate voice/call recordings into the Recordings section only
-    val libraryTracks = remember(uiState.allTracks) {
-        RecordingsClassifier.filterLibraryTracks(uiState.allTracks)
+    // User overrides for songs saved inside recorder/messaging folders
+    var userMarkedSongUris by remember {
+        mutableStateOf(RecordingOverridePreferences.loadSongUris(context))
     }
-    val libraryDeviceFolders = remember(uiState.deviceFolders) {
+
+    // Strictly separate voice/call recordings into the Recordings section only
+    val libraryTracks = remember(uiState.allTracks, userMarkedSongUris) {
+        RecordingsClassifier.filterLibraryTracks(uiState.allTracks, userMarkedSongUris)
+    }
+    val libraryDeviceFolders = remember(uiState.deviceFolders, userMarkedSongUris) {
         uiState.deviceFolders.mapNotNull { folder ->
-            val filtered = RecordingsClassifier.filterLibraryTracks(folder.tracks)
+            val filtered = RecordingsClassifier.filterLibraryTracks(folder.tracks, userMarkedSongUris)
             if (filtered.isEmpty()) null else folder.copy(tracks = filtered, trackCount = filtered.size)
         }
     }
-    val libraryUserFolders = remember(uiState.userFolders) {
+    val libraryUserFolders = remember(uiState.userFolders, userMarkedSongUris) {
         uiState.userFolders.map { folder ->
-            folder.copy(tracks = RecordingsClassifier.filterLibraryTracks(folder.tracks))
+            folder.copy(tracks = RecordingsClassifier.filterLibraryTracks(folder.tracks, userMarkedSongUris))
         }
     }
 
@@ -174,18 +180,18 @@ fun MainApp(
             targetState = currentScreen,
             transitionSpec = {
                 (androidx.compose.animation.fadeIn(
-                    animationSpec = androidx.compose.animation.core.tween(220)
+                    animationSpec = androidx.compose.animation.core.tween(190)
                 ) + androidx.compose.animation.scaleIn(
-                    initialScale = 0.965f,
+                    initialScale = 0.978f,
                     animationSpec = androidx.compose.animation.core.spring(
                         dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
                     )
                 )) togetherWith (androidx.compose.animation.fadeOut(
-                    animationSpec = androidx.compose.animation.core.tween(170)
+                    animationSpec = androidx.compose.animation.core.tween(135)
                 ) + androidx.compose.animation.scaleOut(
-                    targetScale = 0.985f,
-                    animationSpec = androidx.compose.animation.core.tween(170)
+                    targetScale = 0.99f,
+                    animationSpec = androidx.compose.animation.core.tween(135)
                 ))
             },
             label = "screen_transition"
@@ -254,10 +260,13 @@ fun MainApp(
                             )
                         }
                     ) {
+                        val deviceFoldersMap = remember(libraryDeviceFolders) {
+                            libraryDeviceFolders.associate { it.name to it.tracks }
+                        }
                         HomeScreen(
                             tracks = libraryTracks,
                             userFolders = libraryUserFolders,
-                            deviceFolders = libraryDeviceFolders.associate { it.name to it.tracks },
+                            deviceFolders = deviceFoldersMap,
                             playbackState = playbackState,
                             playerManager = viewModel.playerManager,
                             selectedTab = uiState.selectedTab,
@@ -448,7 +457,14 @@ fun MainApp(
                             currentScreen = Screen.NOW_PLAYING
                         },
                         onRefresh = { viewModel.refreshTracks(showFeedback = true) },
-                        onBack = { currentScreen = Screen.HOME }
+                        onBack = { currentScreen = Screen.HOME },
+                        userMarkedSongUris = userMarkedSongUris,
+                        onMarkAsSong = { track ->
+                            userMarkedSongUris = RecordingOverridePreferences.markAsSong(
+                                context,
+                                track.uri.toString()
+                            )
+                        }
                     )
                 }
 

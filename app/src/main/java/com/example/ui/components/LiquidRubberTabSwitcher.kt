@@ -200,10 +200,8 @@ fun LiquidRubberTabSwitcher(
 
             // Continuous liquid-glass sliding pill synced in offset/layer/draw phases (zero recompositions!)
             val twinConfig = LocalTwinColor.current
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (twinConfig.enabled) Color.Transparent else primaryColor,
-                shadowElevation = 4.dp,
+            val activePillBrush = if (twinConfig.enabled) twinConfig.gradientBrush() else null
+            Box(
                 modifier = Modifier
                     .width(tabWidth)
                     .fillMaxHeight()
@@ -245,27 +243,34 @@ fun LiquidRubberTabSwitcher(
                     }
                     .clip(RoundedCornerShape(14.dp))
                     .then(
-                        if (twinConfig.enabled) {
-                            Modifier.background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        twinConfig.firstColor.primaryColor,
-                                        twinConfig.secondColor.primaryColor
-                                    )
-                                )
-                            )
+                        if (activePillBrush != null) {
+                            Modifier.background(activePillBrush)
                         } else {
-                            Modifier
+                            Modifier.background(primaryColor)
                         }
                     )
                     .drawWithContent {
                         drawContent()
+                        val cr = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                        // Broad, smooth glossy white highlight spanning the full pill
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.30f),
+                                0.58f to Color.White.copy(alpha = 0.14f),
+                                1f to Color.White.copy(alpha = 0.03f)
+                            ),
+                            cornerRadius = cr
+                        )
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.34f),
+                            cornerRadius = cr,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
                         if (effectMode == TouchEffectMode.STATIC) return@drawWithContent
                         val p = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
                         val dragWave = sin(p * PI).toFloat()
                         val strength = maxOf(transitionFlash.value, dragWave * 0.85f)
                         if (strength <= 0.02f) return@drawWithContent
-                        val cr = CornerRadius(14.dp.toPx(), 14.dp.toPx())
                         when (effectMode) {
                             TouchEffectMode.GLOW -> {
                                 val sx = size.width * (1.25f - strength * 1.5f)
